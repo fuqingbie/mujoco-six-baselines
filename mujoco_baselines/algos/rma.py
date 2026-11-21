@@ -364,12 +364,17 @@ class ReplayBufferExpert:
         self.actions_buf = d["actions"]; self.rewards_buf = d["rewards"]
         self.dones_buf = d["dones"]; self.ptr = int(d["ptr"]); self.size = int(d["size"])
 
-    def sample(self, batch_size):
+    def sample(self, batch_size, normalizer=None):
         idx = np.random.randint(0, self.size, size=batch_size)
+        obs = self.obs_buf[idx]
+        next_obs = self.next_obs_buf[idx]
+        if normalizer is not None:
+            obs = normalizer.normalize(obs)
+            next_obs = normalizer.normalize(next_obs)
         return {
-            "obs": torch.tensor(self.obs_buf[idx], dtype=torch.float32, device=self.device),
+            "obs": torch.tensor(obs, dtype=torch.float32, device=self.device),
             "context": torch.tensor(self.context_buf[idx], dtype=torch.float32, device=self.device),
-            "next_obs": torch.tensor(self.next_obs_buf[idx], dtype=torch.float32, device=self.device),
+            "next_obs": torch.tensor(next_obs, dtype=torch.float32, device=self.device),
             "next_context": torch.tensor(self.next_context_buf[idx], dtype=torch.float32, device=self.device),
             "actions": torch.tensor(self.actions_buf[idx], dtype=torch.float32, device=self.device),
             "rewards": torch.tensor(self.rewards_buf[idx], dtype=torch.float32, device=self.device).view(-1, 1),
@@ -593,6 +598,39 @@ def _torch_save(obj, path):
 # --------------------------------------------------------------------------- #
 # Phase 1: QR-SAC expert with privileged context (sparc rma_phase1.py)        #
 # --------------------------------------------------------------------------- #
+def _obs_normalizer(obs_dim, cfg, checkpoint=None):
+    if not cfg.get("obs_norm", False) and (checkpoint is None or "obs_norm" not in checkpoint):
+        return None
+    from ..common.running_norm import RunningNorm
+
+    normalizer = RunningNorm(obs_dim, clip=cfg.get("obs_norm_clip", 10.0))
+    if checkpoint is not None:
+        normalizer.load_state_dict(checkpoint["obs_norm"])
+    return normalizer
+
+
+def _compact_buffer(buffer):
+    # Tensor storage can exceed pickle's single-array size limit. Save only
+    # filled rows so early checkpoints do not serialize the entire capacity.
+    return {key: torch.from_numpy(value[:buffer.size]) if isinstance(value, np.ndarray) else value
+            for key, value in buffer.arrays().items()}
+
+
+def _restore_compact_buffer(buffer, state):
+    size = int(state["size"])
+    ptr = int(state["ptr"])
+    if size != min(ptr, buffer.capacity) or ptr < 0:
+        raise ValueError("Invalid tuned RMA replay counters")
+    for key, destination in buffer.arrays().items():
+        if isinstance(destination, np.ndarray):
+            source = state[key].numpy()
+            if source.shape != destination[:size].shape or source.dtype != destination.dtype:
+                raise ValueError(f"Invalid tuned RMA replay field {key}")
+            np.copyto(destination[:size], source)
+    buffer.size = size
+    buffer.ptr = ptr
+
+
 def _run_phase1(job_dir, task, seed, cfg, counters, P):
     device = _resolve_device(cfg)
     p1_steps = int(cfg["phase1_steps"])
@@ -616,6 +654,8 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
     obs, _ = env.reset(seed=seed)
     obs_dim, act_dim, a_low, a_high = _env_dims(env)
     context = _current_context(env)
+    normalizer = _obs_normalizer(obs_dim, cfg)
+    stop_step = min(p1_steps, int(cfg.get("stop_after", p1_steps)))
     obs_shape, context_shape, action_shape = (obs_dim,), (context_dim,), (act_dim,)
 
     # networks (sparc rma_phase1.py lines 66-76)
@@ -658,9 +698,12 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
     t_start = time.time()
     sig = dict(task=task, seed=seed, phase1_steps=p1_steps,
                learning_starts=learning_starts)
+    if normalizer is not None:
+        sig.update(obs_norm=True, batch_size=batch_size)
     if os.path.exists(P["p1_state"]):
         try:
-            st = torch.load(P["p1_state"], map_location="cpu", weights_only=False)
+            st = torch.load(P["p1_state"], map_location="cpu", weights_only=False,
+                            mmap=normalizer is not None)
             if st.get("sig") == sig and 0 < st["step"] <= p1_steps:
                 expert_policy.load_state_dict(st["expert"])
                 q1.load_state_dict(st["q1"]); q2.load_state_dict(st["q2"])
@@ -671,7 +714,11 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
                     log_alpha.data.copy_(st["log_alpha"].to(device))
                     alpha = log_alpha.exp().item()
                     a_optimizer.load_state_dict(st["a_optimizer"])
-                rb.load_arrays(st["buffer"])
+                if normalizer is not None:
+                    _restore_compact_buffer(rb, st["buffer"])
+                    normalizer.load_state_dict(st["obs_norm"])
+                else:
+                    rb.load_arrays(st["buffer"])
                 _set_rng_states(st["rng"])
                 start_step = int(st["step"])
                 ep_ret = float(st["ep_ret"]); ep_len = float(st["ep_len"])
@@ -688,6 +735,8 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
                 print(f"[rma:{task}:s{seed}] phase1 resume from step {start_step}",
                       flush=True)
         except Exception as e:  # corrupt state -> fresh start
+            if normalizer is not None:
+                raise
             print(f"[rma:{task}:s{seed}] phase1 state ignored ({e})", flush=True)
             env.reset(seed=seed)
             obs, _ = env.reset(seed=seed)
@@ -696,7 +745,12 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
     log_freq = int(cfg.get("log_freq", LOG_FREQ))
     actor_loss = q1_loss = q2_loss = alpha_loss = None
 
-    for global_step in range(start_step, p1_steps):
+    for global_step in range(start_step, stop_step):
+        if normalizer is not None:
+            normalizer.update(obs)
+            policy_obs = normalizer.normalize(obs)
+        else:
+            policy_obs = obs
         # sample actions (random prefill inside the phase-1 budget)
         if global_step < learning_starts:
             action = env.action_space.sample()
@@ -704,7 +758,7 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
         else:
             with torch.no_grad():
                 a, _, _ = expert_policy.get_action(
-                    torch.tensor(obs, dtype=torch.float32, device=device).view(1, -1),
+                    torch.tensor(policy_obs, dtype=torch.float32, device=device).view(1, -1),
                     torch.tensor(context, dtype=torch.float32, device=device).view(1, -1))
             action = a.detach().cpu().numpy()[0]
 
@@ -740,7 +794,7 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
 
         # gradient updates: 1 update per env step after learning_starts
         if global_step > learning_starts:
-            data = rb.sample(batch_size)
+            data = rb.sample(batch_size, normalizer)
             batch_obs = data["obs"]
             batch_ctx = data["context"]
             batch_next_obs = data["next_obs"]
@@ -829,7 +883,7 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
                 _append_jsonl(P["progress"], entry)
 
         # periodic resumable checkpoint
-        if (global_step + 1) % save_interval == 0 or (global_step + 1) == p1_steps:
+        if (global_step + 1) % save_interval == 0 or (global_step + 1) == stop_step:
             state = {
                 "sig": sig, "step": global_step + 1,
                 "expert": expert_policy.state_dict(),
@@ -839,7 +893,7 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
                 "expert_optimizer": expert_optimizer.state_dict(),
                 "log_alpha": (log_alpha.detach().cpu() if autotune else None),
                 "a_optimizer": (a_optimizer.state_dict() if autotune else None),
-                "buffer": rb.arrays(),
+                "buffer": _compact_buffer(rb) if normalizer is not None else rb.arrays(),
                 "rng": _rng_states(),
                 "env_rng": _env_rng_state(env),
                 "ep_ret": ep_ret, "ep_len": ep_len, "episodes": episodes,
@@ -847,19 +901,32 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
                 "elapsed": time.time() - t_start,
                 "obs_dim": obs_dim, "act_dim": act_dim, "context_dim": context_dim,
             }
+            if normalizer is not None:
+                state["obs_norm"] = normalizer.state_dict()
             _torch_save(state, P["p1_state"])
-            counters["phase1_steps"] = global_step + 1
-            counters["real_transitions"] = counters["phase1_steps"] + counters["phase2_steps"]
-            _atomic_json(P["counters"], counters)
+            if not (stop_step < p1_steps and global_step + 1 == stop_step):
+                counters["phase1_steps"] = global_step + 1
+                counters["real_transitions"] = counters["phase1_steps"] + counters["phase2_steps"]
+                _atomic_json(P["counters"], counters)
 
     # save the frozen expert for phase 2 (sparc rma_phase1.py lines 232-236)
-    _torch_save({
+    expert_state = {
         "state_dict": expert_policy.state_dict(),
         "obs_dim": obs_dim, "act_dim": act_dim, "context_dim": context_dim,
         "action_low": np.asarray(a_low, dtype=np.float32),
         "action_high": np.asarray(a_high, dtype=np.float32),
         "task": task, "seed": seed, "num_quantiles": num_quantiles,
-    }, P["expert"])
+    }
+    if normalizer is not None:
+        expert_state["obs_norm"] = normalizer.state_dict()
+    if stop_step < p1_steps:
+        _torch_save(expert_state, os.path.join(P["ckpt_dir"], "expert_preview.pt"))
+        counters["phase1_steps"] = stop_step
+        counters["real_transitions"] = stop_step + counters["phase2_steps"]
+        _atomic_json(P["counters"], counters)
+        env.close()
+        return
+    _torch_save(expert_state, P["expert"])
     counters["phase1_steps"] = p1_steps
     counters["real_transitions"] = p1_steps + counters["phase2_steps"]
     _atomic_json(P["counters"], counters)
@@ -893,6 +960,9 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
     a_low = np.asarray(expert_ckpt["action_low"], dtype=np.float32)
     a_high = np.asarray(expert_ckpt["action_high"], dtype=np.float32)
     assert int(expert_ckpt["context_dim"]) == context_dim
+    normalizer = _obs_normalizer(obs_dim, cfg, expert_ckpt)
+    stop_step = min(p2_steps, int(cfg.get("stop_after", counters["phase1_steps"] + p2_steps))
+                    - counters["phase1_steps"])
 
     # fresh RNG streams for phase 2 (upstream runs it as a separate process)
     _seed_everything(seed)
@@ -940,13 +1010,19 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
     t_start = time.time()
     sig = dict(task=task, seed=seed, phase2_steps=p2_steps,
                learning_starts=learning_starts, history_length=history_length)
+    if normalizer is not None:
+        sig.update(obs_norm=True, batch_size=batch_size, adapter_lr=adapter_lr)
     if os.path.exists(P["p2_state"]):
         try:
-            st = torch.load(P["p2_state"], map_location="cpu", weights_only=False)
+            st = torch.load(P["p2_state"], map_location="cpu", weights_only=False,
+                            mmap=normalizer is not None)
             if st.get("sig") == sig and 0 < st["step"] <= p2_steps:
                 adapter_policy.load_state_dict(st["adapter"])
                 adapter_optimizer.load_state_dict(st["adapter_optimizer"])
-                rb.load_arrays(st["buffer"])
+                if normalizer is not None:
+                    _restore_compact_buffer(rb, st["buffer"])
+                else:
+                    rb.load_arrays(st["buffer"])
                 _set_rng_states(st["rng"])
                 start_step = int(st["step"])
                 ep_ret = float(st["ep_ret"]); ep_len = float(st["ep_len"])
@@ -963,6 +1039,8 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
                 print(f"[rma:{task}:s{seed}] phase2 resume from step {start_step}",
                       flush=True)
         except Exception as e:
+            if normalizer is not None:
+                raise
             print(f"[rma:{task}:s{seed}] phase2 state ignored ({e})", flush=True)
             env.reset(seed=seed)
             obs, _ = env.reset(seed=seed)
@@ -971,12 +1049,13 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
 
     log_freq = int(cfg.get("log_freq", LOG_FREQ))
 
-    for global_step in range(start_step, p2_steps):
+    for global_step in range(start_step, stop_step):
         # actions from the ADAPTER policy (from step 0; no random prefill)
         hist_t = history.copy()
+        policy_obs = normalizer.normalize(obs) if normalizer is not None else obs
         with torch.no_grad():
             a, _, _ = adapter_policy.get_action(
-                torch.tensor(obs, dtype=torch.float32, device=device).view(1, -1),
+                torch.tensor(policy_obs, dtype=torch.float32, device=device).view(1, -1),
                 torch.tensor(hist_t, dtype=torch.float32, device=device).view(1, *history_shape))
         action = a.detach().cpu().numpy()[0]
 
@@ -989,7 +1068,8 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
         # history update AFTER acting (wind env step() convention):
         # (post-step obs, action) enters the last row
         history[:-1] = history[1:]
-        history[-1] = np.concatenate([next_obs, action]).astype(np.float32)
+        history_obs = normalizer.normalize(next_obs) if normalizer is not None else next_obs
+        history[-1] = np.concatenate([history_obs, action]).astype(np.float32)
 
         next_context = _current_context(env)
         rb.add(obs, context, hist_t, next_obs, next_context, action, reward, terminated)
@@ -1037,12 +1117,12 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
                 })
 
         # periodic resumable checkpoint
-        if (global_step + 1) % save_interval == 0 or (global_step + 1) == p2_steps:
+        if (global_step + 1) % save_interval == 0 or (global_step + 1) == stop_step:
             state = {
                 "sig": sig, "step": global_step + 1,
                 "adapter": adapter_policy.state_dict(),
                 "adapter_optimizer": adapter_optimizer.state_dict(),
-                "buffer": rb.arrays(),
+                "buffer": _compact_buffer(rb) if normalizer is not None else rb.arrays(),
                 "rng": _rng_states(),
                 "env_rng": _env_rng_state(env),
                 "ep_ret": ep_ret, "ep_len": ep_len, "episodes": episodes,
@@ -1057,13 +1137,19 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
             _atomic_json(P["counters"], counters)
 
     # final adapter policy (the deliverable checkpoint)
-    _torch_save({
+    if stop_step < p2_steps:
+        env.close()
+        return
+    adapter_state = {
         "state_dict": adapter_policy.state_dict(),
         "obs_dim": obs_dim, "act_dim": act_dim,
         "history_length": history_length,
         "action_low": a_low, "action_high": a_high,
         "task": task, "seed": seed,
-    }, P["final"])
+    }
+    if normalizer is not None:
+        adapter_state["obs_norm"] = normalizer.state_dict()
+    _torch_save(adapter_state, P["final"])
     counters["phase2_steps"] = p2_steps
     counters["real_transitions"] = counters["phase1_steps"] + p2_steps
     _atomic_json(P["counters"], counters)
@@ -1104,10 +1190,14 @@ def train(job_dir: str, task: str, seed: int, cfg: dict) -> None:
             counters["phase1_steps"] = 0
             counters["real_transitions"] = counters["phase2_steps"]
         _run_phase1(job_dir, task, seed, cfg, counters, P)
+        if not os.path.exists(P["expert"]):
+            return
     else:
         print(f"[rma:{task}:s{seed}] phase1 already complete, skipping", flush=True)
         counters["phase1_steps"] = p1
 
+    if cfg.get("stop_after", p1 + p2) <= p1:
+        return
     if counters["phase2_steps"] < p2 or not os.path.exists(P["final"]):
         _run_phase2(job_dir, task, seed, cfg, counters, P)
     else:
@@ -1137,9 +1227,10 @@ class RMAEvalAdapter:
     """
 
     def __init__(self, policy: AdapterPolicy, history_length: int,
-                 obs_dim: int, act_dim: int, device):
+                 obs_dim: int, act_dim: int, device, normalizer=None):
         self.policy = policy.to(device).eval()
         self.device = device
+        self.normalizer = normalizer
         self.history_length = history_length
         self.obs_dim = obs_dim
         self.act_dim = act_dim
@@ -1165,6 +1256,9 @@ class RMAEvalAdapter:
         active = np.asarray(active, dtype=bool)
         if active.shape != (n,):
             raise ValueError(f"active mask shape {active.shape} != ({n},)")
+
+        if self.normalizer is not None:
+            obs = self.normalizer.normalize(obs)
 
         # advance history for envs that took a step since the last act() and
         # are still active: append (current obs, previous action)
@@ -1221,4 +1315,36 @@ def load_eval_adapter(job_dir: str, task: str, seed: int, cfg: dict):
     policy = AdapterPolicy(obs_dim, act_dim, history_length, a_low, a_high)
     policy.load_state_dict(ckpt["state_dict"])
     device = _resolve_device(cfg)
-    return RMAEvalAdapter(policy, history_length, obs_dim, act_dim, device)
+    normalizer = _obs_normalizer(obs_dim, cfg, ckpt)
+    return RMAEvalAdapter(policy, history_length, obs_dim, act_dim, device, normalizer)
+
+
+class _NominalExpertAdapter:
+    """Pilot-only DEV view of a phase-1 expert with a fixed nominal input."""
+
+    def __init__(self, policy, normalizer, device):
+        self.policy = policy.to(device).eval()
+        self.normalizer = normalizer
+        self.device = device
+
+    def reset_episodes(self, mask):
+        pass
+
+    @torch.no_grad()
+    def act(self, obs, active):
+        obs = self.normalizer.normalize(obs)
+        obs = torch.as_tensor(obs, device=self.device)
+        context = torch.ones((obs.shape[0], 2), device=self.device)
+        mean, _ = self.policy(obs, context)
+        return (torch.tanh(mean) * self.policy.action_scale + self.policy.action_bias).cpu().numpy()
+
+
+def load_nominal_expert_adapter(path, cfg):
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    policy = ExpertPolicy(
+        checkpoint["obs_dim"], checkpoint["context_dim"], checkpoint["act_dim"],
+        checkpoint["action_low"], checkpoint["action_high"],
+    )
+    policy.load_state_dict(checkpoint["state_dict"])
+    normalizer = _obs_normalizer(checkpoint["obs_dim"], cfg, checkpoint)
+    return _NominalExpertAdapter(policy, normalizer, _resolve_device(cfg))

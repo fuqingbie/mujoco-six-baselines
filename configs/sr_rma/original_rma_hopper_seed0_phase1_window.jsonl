@@ -1,0 +1,137 @@
+{"phase": 1, "step": 270000, "episode_return": 1448.5981, "loss": 132.014435, "q1_loss": 135.057205, "q2_loss": 128.971664, "actor_loss": -272.363586, "alpha": 0.028117, "episodes": 1159, "elapsed": 21468.2, "sps": 12.6, "alpha_loss": -0.018355}
+{"phase": 1, "step": 270312, "episode": 1160, "episode_return": 3494.2928, "episode_length": 1000}
+{"phase": 1, "step": 270448, "episode": 1161, "episode_return": 357.2763, "episode_length": 136}
+{"phase": 1, "step": 271000, "episode_return": 357.2763, "loss": 45.530731, "q1_loss": 46.087833, "q2_loss": 44.973625, "actor_loss": -283.847717, "alpha": 0.02932, "episodes": 1161, "elapsed": 21555.3, "sps": 12.6, "alpha_loss": -0.008156}
+{"phase": 1, "step": 271448, "episode": 1162, "episode_return": 3457.114, "episode_length": 1000}
+{"phase": 1, "step": 272000, "episode_return": 3457.114, "loss": 47.780739, "q1_loss": 47.531818, "q2_loss": 48.029659, "actor_loss": -297.809601, "alpha": 0.029247, "episodes": 1162, "elapsed": 21639.2, "sps": 12.6, "alpha_loss": 0.00333}
+{"phase": 1, "step": 272448, "episode": 1163, "episode_return": 3590.804, "episode_length": 1000}
+{"phase": 1, "step": 273000, "episode_return": 3590.804, "loss": 57.169197, "q1_loss": 56.991188, "q2_loss": 57.34721, "actor_loss": -300.172516, "alpha": 0.029972, "episodes": 1163, "elapsed": 21721.4, "sps": 12.6, "alpha_loss": 0.018629}
+{"phase": 1, "step": 273448, "episode": 1164, "episode_return": 3568.6904, "episode_length": 1000}
+{"phase": 1, "step": 273737, "episode": 1165, "episode_return": 1046.4904, "episode_length": 289}
+{"phase": 1, "step": 274000, "episode_return": 1046.4904, "loss": 46.360897, "q1_loss": 46.70303, "q2_loss": 46.018764, "actor_loss": -303.838684, "alpha": 0.030203, "episodes": 1165, "elapsed": 21799.0, "sps": 12.6, "alpha_loss": 0.004205}
+{"phase": 1, "step": 274737, "episode": 1166, "episode_return": 3535.2653, "episode_length": 1000}
+{"phase": 1, "step": 275000, "episode_return": 3535.2653, "loss": 45.870094, "q1_loss": 45.602161, "q2_loss": 46.138031, "actor_loss": -290.184021, "alpha": 0.029442, "episodes": 1166, "elapsed": 21882.2, "sps": 12.6, "alpha_loss": 0.006278}
+{"phase": 1, "step": 275030, "episode": 1167, "episode_return": 1087.3676, "episode_length": 293}
+{"phase": 1, "step": 276000, "episode_return": 1087.3676, "loss": 53.018974, "q1_loss": 52.476414, "q2_loss": 53.561531, "actor_loss": -295.930084, "alpha": 0.030041, "episodes": 1167, "elapsed": 21971.9, "sps": 12.6, "alpha_loss": -0.005497}
+{"phase": 1, "step": 276030, "episode": 1168, "episode_return": 3499.5615, "episode_length": 1000}
+{"phase": 1, "step": 276737, "episode": 1169, "episode_return": 2681.7496, "episode_length": 707}
+{"phase": 1, "step": 277000, "episode_return": 2681.7496, "loss": 54.941105, "q1_loss": 54.703278, "q2_loss": 55.178932, "actor_loss": -304.718628, "alpha": 0.029042, "episodes": 1169, "elapsed": 22055.6, "sps": 12.6, "alpha_loss": -0.017989}
+{"phase": 1, "step": 277737, "episode": 1170, "episode_return": 3499.7699, "episode_length": 1000}
+{"phase": 1, "step": 277988, "episode": 1171, "episode_return": 899.7469, "episode_length": 251}
+{"phase": 1, "step": 278000, "episode_return": 899.7469, "loss": 57.917576, "q1_loss": 57.422329, "q2_loss": 58.412823, "actor_loss": -305.892212, "alpha": 0.027316, "episodes": 1171, "elapsed": 22140.2, "sps": 12.6, "alpha_loss": -0.004761}
+{"phase": 1, "step": 278988, "episode": 1172, "episode_return": 3432.7072, "episode_length": 1000}
+{"phase": 1, "step": 279000, "episode_return": 3432.7072, "loss": 205.231781, "q1_loss": 205.163666, "q2_loss": 205.299911, "actor_loss": -276.047852, "alpha": 0.027998, "episodes": 1172, "elapsed": 22225.8, "sps": 12.6, "alpha_loss": -0.02526}
+{"phase": 1, "step": 279988, "episode": 1173, "episode_return": 3482.8406, "episode_length": 1000}
+{"phase": 1, "step": 280000, "episode_return": 3482.8406, "loss": 71.938454, "q1_loss": 71.378296, "q2_loss": 72.498611, "actor_loss": -307.107849, "alpha": 0.028986, "episodes": 1173, "elapsed": 22312.4, "sps": 12.5, "alpha_loss": -0.006869}
+{"phase": 1, "step": 280988, "episode": 1174, "episode_return": 3583.4495, "episode_length": 1000}
+{"phase": 1, "step": 281000, "episode_return": 3583.4495, "loss": 56.743294, "q1_loss": 55.741325, "q2_loss": 57.745266, "actor_loss": -284.838806, "alpha": 0.029367, "episodes": 1174, "elapsed": 22397.7, "sps": 12.5, "alpha_loss": -0.012395}
+{"phase": 1, "step": 281339, "episode": 1175, "episode_return": 1180.6755, "episode_length": 351}
+{"phase": 1, "step": 281828, "episode": 1176, "episode_return": 1737.4896, "episode_length": 489}
+{"phase": 1, "step": 282000, "episode_return": 1737.4896, "loss": 56.56002, "q1_loss": 56.619804, "q2_loss": 56.500237, "actor_loss": -295.565033, "alpha": 0.030171, "episodes": 1176, "elapsed": 22479.3, "sps": 12.5, "alpha_loss": -0.006975}
+{"phase": 1, "step": 282828, "episode": 1177, "episode_return": 3564.4217, "episode_length": 1000}
+{"phase": 1, "step": 283000, "episode_return": 3564.4217, "loss": 47.565189, "q1_loss": 48.604542, "q2_loss": 46.525837, "actor_loss": -268.408722, "alpha": 0.029314, "episodes": 1177, "elapsed": 22563.1, "sps": 12.5, "alpha_loss": 0.013558}
+{"phase": 1, "step": 283828, "episode": 1178, "episode_return": 3524.9364, "episode_length": 1000}
+{"phase": 1, "step": 284000, "episode_return": 3524.9364, "loss": 42.689644, "q1_loss": 42.484932, "q2_loss": 42.894356, "actor_loss": -294.621429, "alpha": 0.028111, "episodes": 1178, "elapsed": 22649.6, "sps": 12.5, "alpha_loss": 0.020165}
+{"phase": 1, "step": 284252, "episode": 1179, "episode_return": 1640.3539, "episode_length": 424}
+{"phase": 1, "step": 285000, "episode_return": 1640.3539, "loss": 43.827072, "q1_loss": 43.876083, "q2_loss": 43.778065, "actor_loss": -297.166626, "alpha": 0.028403, "episodes": 1179, "elapsed": 22732.8, "sps": 12.5, "alpha_loss": 0.002513}
+{"phase": 1, "step": 285252, "episode": 1180, "episode_return": 3554.9916, "episode_length": 1000}
+{"phase": 1, "step": 286000, "episode_return": 3554.9916, "loss": 42.701324, "q1_loss": 41.870636, "q2_loss": 43.532017, "actor_loss": -281.352325, "alpha": 0.02784, "episodes": 1180, "elapsed": 22816.9, "sps": 12.5, "alpha_loss": 0.011626}
+{"phase": 1, "step": 286192, "episode": 1181, "episode_return": 3507.2269, "episode_length": 940}
+{"phase": 1, "step": 286400, "episode": 1182, "episode_return": 696.976, "episode_length": 208}
+{"phase": 1, "step": 287000, "episode_return": 696.976, "loss": 78.195564, "q1_loss": 78.617218, "q2_loss": 77.773911, "actor_loss": -294.964813, "alpha": 0.0275, "episodes": 1182, "elapsed": 22899.0, "sps": 12.5, "alpha_loss": -0.019358}
+{"phase": 1, "step": 287400, "episode": 1183, "episode_return": 3433.9552, "episode_length": 1000}
+{"phase": 1, "step": 287655, "episode": 1184, "episode_return": 914.5351, "episode_length": 255}
+{"phase": 1, "step": 288000, "episode_return": 914.5351, "loss": 39.742561, "q1_loss": 39.029949, "q2_loss": 40.45517, "actor_loss": -308.29248, "alpha": 0.027163, "episodes": 1184, "elapsed": 22975.1, "sps": 12.5, "alpha_loss": 0.006233}
+{"phase": 1, "step": 288655, "episode": 1185, "episode_return": 3525.8901, "episode_length": 1000}
+{"phase": 1, "step": 289000, "episode_return": 3525.8901, "loss": 45.896271, "q1_loss": 45.81039, "q2_loss": 45.982151, "actor_loss": -297.752594, "alpha": 0.028117, "episodes": 1185, "elapsed": 23057.0, "sps": 12.5, "alpha_loss": 0.001346}
+{"phase": 1, "step": 289655, "episode": 1186, "episode_return": 3545.7661, "episode_length": 1000}
+{"phase": 1, "step": 290000, "episode_return": 3545.7661, "loss": 45.187416, "q1_loss": 45.317867, "q2_loss": 45.056965, "actor_loss": -303.427734, "alpha": 0.028386, "episodes": 1186, "elapsed": 23139.5, "sps": 12.5, "alpha_loss": 0.016062}
+{"phase": 1, "step": 290655, "episode": 1187, "episode_return": 3560.0621, "episode_length": 1000}
+{"phase": 1, "step": 291000, "episode_return": 3560.0621, "loss": 49.990662, "q1_loss": 50.055237, "q2_loss": 49.926086, "actor_loss": -284.389008, "alpha": 0.027197, "episodes": 1187, "elapsed": 23222.4, "sps": 12.5, "alpha_loss": -0.009689}
+{"phase": 1, "step": 291655, "episode": 1188, "episode_return": 3627.2584, "episode_length": 1000}
+{"phase": 1, "step": 291794, "episode": 1189, "episode_return": 370.4606, "episode_length": 139}
+{"phase": 1, "step": 292000, "episode_return": 370.4606, "loss": 40.165329, "q1_loss": 39.779232, "q2_loss": 40.551422, "actor_loss": -289.485077, "alpha": 0.025752, "episodes": 1189, "elapsed": 23307.2, "sps": 12.5, "alpha_loss": 0.027316}
+{"phase": 1, "step": 292283, "episode": 1190, "episode_return": 1679.1094, "episode_length": 489}
+{"phase": 1, "step": 293000, "episode_return": 1679.1094, "loss": 41.226757, "q1_loss": 41.103336, "q2_loss": 41.350178, "actor_loss": -282.458618, "alpha": 0.026018, "episodes": 1190, "elapsed": 23394.1, "sps": 12.5, "alpha_loss": -0.015251}
+{"phase": 1, "step": 293283, "episode": 1191, "episode_return": 3668.8348, "episode_length": 1000}
+{"phase": 1, "step": 294000, "episode_return": 3668.8348, "loss": 59.665535, "q1_loss": 59.51421, "q2_loss": 59.816864, "actor_loss": -295.692535, "alpha": 0.026551, "episodes": 1191, "elapsed": 23478.8, "sps": 12.5, "alpha_loss": -0.036197}
+{"phase": 1, "step": 294283, "episode": 1192, "episode_return": 3490.5322, "episode_length": 1000}
+{"phase": 1, "step": 270000, "episode_return": 3645.3155, "loss": 145.054291, "q1_loss": 148.073166, "q2_loss": 142.0354, "actor_loss": -278.402313, "alpha": 0.027989, "episodes": 1163, "elapsed": 16721.7, "sps": 4.2, "alpha_loss": 0.002339}
+{"phase": 1, "step": 270430, "episode": 1164, "episode_return": 3541.9371, "episode_length": 1000}
+{"phase": 1, "step": 271000, "episode_return": 3541.9371, "loss": 43.647881, "q1_loss": 44.190506, "q2_loss": 43.105251, "actor_loss": -283.226074, "alpha": 0.028617, "episodes": 1164, "elapsed": 16737.7, "sps": 4.2, "alpha_loss": 0.010559}
+{"phase": 1, "step": 271132, "episode": 1165, "episode_return": 2387.7222, "episode_length": 702}
+{"phase": 1, "step": 272000, "episode_return": 2387.7222, "loss": 58.945538, "q1_loss": 58.36879, "q2_loss": 59.522285, "actor_loss": -294.314789, "alpha": 0.026615, "episodes": 1165, "elapsed": 16753.3, "sps": 4.3, "alpha_loss": 0.010383}
+{"phase": 1, "step": 272126, "episode": 1166, "episode_return": 3688.9624, "episode_length": 994}
+{"phase": 1, "step": 272536, "episode": 1167, "episode_return": 1492.3706, "episode_length": 410}
+{"phase": 1, "step": 272856, "episode": 1168, "episode_return": 1199.5283, "episode_length": 320}
+{"phase": 1, "step": 273000, "episode_return": 1199.5283, "loss": 61.596718, "q1_loss": 61.40374, "q2_loss": 61.789696, "actor_loss": -296.474121, "alpha": 0.027559, "episodes": 1168, "elapsed": 16769.1, "sps": 4.4, "alpha_loss": 0.004536}
+{"phase": 1, "step": 273856, "episode": 1169, "episode_return": 3516.71, "episode_length": 1000}
+{"phase": 1, "step": 274000, "episode_return": 3516.71, "loss": 47.747116, "q1_loss": 48.002419, "q2_loss": 47.491817, "actor_loss": -295.228027, "alpha": 0.028052, "episodes": 1169, "elapsed": 16785.1, "sps": 4.4, "alpha_loss": 0.003855}
+{"phase": 1, "step": 274104, "episode": 1170, "episode_return": 880.6931, "episode_length": 248}
+{"phase": 1, "step": 275000, "episode_return": 880.6931, "loss": 50.919071, "q1_loss": 52.711658, "q2_loss": 49.126484, "actor_loss": -290.09375, "alpha": 0.028165, "episodes": 1170, "elapsed": 16800.8, "sps": 4.5, "alpha_loss": 0.006963}
+{"phase": 1, "step": 275104, "episode": 1171, "episode_return": 3539.8315, "episode_length": 1000}
+{"phase": 1, "step": 276000, "episode_return": 3539.8315, "loss": 49.946884, "q1_loss": 50.089073, "q2_loss": 49.804695, "actor_loss": -295.954742, "alpha": 0.028194, "episodes": 1171, "elapsed": 16816.4, "sps": 4.5, "alpha_loss": 0.004961}
+{"phase": 1, "step": 276104, "episode": 1172, "episode_return": 3506.1366, "episode_length": 1000}
+{"phase": 1, "step": 276374, "episode": 1173, "episode_return": 971.7008, "episode_length": 270}
+{"phase": 1, "step": 276669, "episode": 1174, "episode_return": 1038.7033, "episode_length": 295}
+{"phase": 1, "step": 276975, "episode": 1175, "episode_return": 1146.6853, "episode_length": 306}
+{"phase": 1, "step": 277000, "episode_return": 1146.6853, "loss": 60.132912, "q1_loss": 60.25695, "q2_loss": 60.008873, "actor_loss": -305.47403, "alpha": 0.0278, "episodes": 1175, "elapsed": 16832.5, "sps": 4.6, "alpha_loss": -0.044506}
+{"phase": 1, "step": 277435, "episode": 1176, "episode_return": 1670.5061, "episode_length": 460}
+{"phase": 1, "step": 278000, "episode_return": 1670.5061, "loss": 56.657627, "q1_loss": 56.790039, "q2_loss": 56.525215, "actor_loss": -307.861877, "alpha": 0.028182, "episodes": 1176, "elapsed": 16848.5, "sps": 4.6, "alpha_loss": 0.004377}
+{"phase": 1, "step": 278435, "episode": 1177, "episode_return": 3598.96, "episode_length": 1000}
+{"phase": 1, "step": 279000, "episode_return": 3598.96, "loss": 200.418365, "q1_loss": 197.699448, "q2_loss": 203.137299, "actor_loss": -293.270142, "alpha": 0.027946, "episodes": 1177, "elapsed": 16864.7, "sps": 4.7, "alpha_loss": -0.02362}
+{"phase": 1, "step": 279091, "episode": 1178, "episode_return": 2405.5081, "episode_length": 656}
+{"phase": 1, "step": 280000, "episode_return": 2405.5081, "loss": 71.424408, "q1_loss": 71.034996, "q2_loss": 71.81382, "actor_loss": -303.211517, "alpha": 0.028544, "episodes": 1178, "elapsed": 16880.5, "sps": 4.7, "alpha_loss": 0.001966}
+{"phase": 1, "step": 280091, "episode": 1179, "episode_return": 3629.5081, "episode_length": 1000}
+{"phase": 1, "step": 280537, "episode": 1180, "episode_return": 1627.4052, "episode_length": 446}
+{"phase": 1, "step": 280915, "episode": 1181, "episode_return": 1364.2716, "episode_length": 378}
+{"phase": 1, "step": 281000, "episode_return": 1364.2716, "loss": 67.43512, "q1_loss": 66.144699, "q2_loss": 68.725533, "actor_loss": -269.707306, "alpha": 0.029052, "episodes": 1181, "elapsed": 16896.6, "sps": 4.8, "alpha_loss": -0.039953}
+{"phase": 1, "step": 281292, "episode": 1182, "episode_return": 1346.432, "episode_length": 377}
+{"phase": 1, "step": 281569, "episode": 1183, "episode_return": 989.9427, "episode_length": 277}
+{"phase": 1, "step": 282000, "episode_return": 989.9427, "loss": 64.274384, "q1_loss": 64.803642, "q2_loss": 63.745132, "actor_loss": -295.036285, "alpha": 0.029327, "episodes": 1183, "elapsed": 16912.5, "sps": 4.8, "alpha_loss": -0.008597}
+{"phase": 1, "step": 282569, "episode": 1184, "episode_return": 3569.7577, "episode_length": 1000}
+{"phase": 1, "step": 283000, "episode_return": 3569.7577, "loss": 51.733467, "q1_loss": 51.609356, "q2_loss": 51.857582, "actor_loss": -265.237793, "alpha": 0.027735, "episodes": 1184, "elapsed": 16928.1, "sps": 4.9, "alpha_loss": 0.009043}
+{"phase": 1, "step": 283206, "episode": 1185, "episode_return": 2290.6664, "episode_length": 637}
+{"phase": 1, "step": 283916, "episode": 1186, "episode_return": 2583.1841, "episode_length": 710}
+{"phase": 1, "step": 284000, "episode_return": 2583.1841, "loss": 46.394878, "q1_loss": 46.29501, "q2_loss": 46.494747, "actor_loss": -296.292114, "alpha": 0.026943, "episodes": 1186, "elapsed": 16943.6, "sps": 5.0, "alpha_loss": 0.006919}
+{"phase": 1, "step": 284916, "episode": 1187, "episode_return": 3544.942, "episode_length": 1000}
+{"phase": 1, "step": 285000, "episode_return": 3544.942, "loss": 43.516582, "q1_loss": 43.399384, "q2_loss": 43.633781, "actor_loss": -301.920654, "alpha": 0.026947, "episodes": 1187, "elapsed": 16959.2, "sps": 5.0, "alpha_loss": 0.014361}
+{"phase": 1, "step": 285252, "episode": 1188, "episode_return": 1231.4877, "episode_length": 336}
+{"phase": 1, "step": 286000, "episode_return": 1231.4877, "loss": 51.302788, "q1_loss": 50.386383, "q2_loss": 52.219193, "actor_loss": -285.708527, "alpha": 0.026344, "episodes": 1188, "elapsed": 16974.9, "sps": 5.1, "alpha_loss": 0.008155}
+{"phase": 1, "step": 286252, "episode": 1189, "episode_return": 3510.957, "episode_length": 1000}
+{"phase": 1, "step": 286478, "episode": 1190, "episode_return": 765.5838, "episode_length": 226}
+{"phase": 1, "step": 286856, "episode": 1191, "episode_return": 1382.3516, "episode_length": 378}
+{"phase": 1, "step": 287000, "episode_return": 1382.3516, "loss": 80.704422, "q1_loss": 81.671852, "q2_loss": 79.736984, "actor_loss": -297.117859, "alpha": 0.026833, "episodes": 1191, "elapsed": 16990.8, "sps": 5.1, "alpha_loss": -0.012765}
+{"phase": 1, "step": 287586, "episode": 1192, "episode_return": 2650.6306, "episode_length": 730}
+{"phase": 1, "step": 288000, "episode_return": 2650.6306, "loss": 50.847076, "q1_loss": 51.759636, "q2_loss": 49.934517, "actor_loss": -311.292297, "alpha": 0.027152, "episodes": 1192, "elapsed": 17006.5, "sps": 5.2, "alpha_loss": -0.011206}
+{"phase": 1, "step": 288586, "episode": 1193, "episode_return": 3502.4558, "episode_length": 1000}
+{"phase": 1, "step": 289000, "episode_return": 3502.4558, "loss": 45.762291, "q1_loss": 45.77655, "q2_loss": 45.748035, "actor_loss": -294.672668, "alpha": 0.02795, "episodes": 1193, "elapsed": 17022.0, "sps": 5.2, "alpha_loss": 0.01045}
+{"phase": 1, "step": 289586, "episode": 1194, "episode_return": 3391.653, "episode_length": 1000}
+{"phase": 1, "step": 290000, "episode_return": 3391.653, "loss": 59.516853, "q1_loss": 59.765194, "q2_loss": 59.268517, "actor_loss": -301.307068, "alpha": 0.027573, "episodes": 1194, "elapsed": 17037.5, "sps": 5.3, "alpha_loss": 0.022956}
+{"phase": 1, "step": 290104, "episode": 1195, "episode_return": 1877.3586, "episode_length": 518}
+{"phase": 1, "step": 290372, "episode": 1196, "episode_return": 948.115, "episode_length": 268}
+{"phase": 1, "step": 290928, "episode": 1197, "episode_return": 2017.9145, "episode_length": 556}
+{"phase": 1, "step": 291000, "episode_return": 2017.9145, "loss": 60.374023, "q1_loss": 60.935539, "q2_loss": 59.812508, "actor_loss": -282.530853, "alpha": 0.025861, "episodes": 1197, "elapsed": 17052.9, "sps": 5.3, "alpha_loss": -0.025247}
+{"phase": 1, "step": 291179, "episode": 1198, "episode_return": 884.261, "episode_length": 251}
+{"phase": 1, "step": 291533, "episode": 1199, "episode_return": 1289.8427, "episode_length": 354}
+{"phase": 1, "step": 291855, "episode": 1200, "episode_return": 1207.685, "episode_length": 322}
+{"phase": 1, "step": 292000, "episode_return": 1207.685, "loss": 45.899483, "q1_loss": 46.10397, "q2_loss": 45.695, "actor_loss": -290.702148, "alpha": 0.025906, "episodes": 1200, "elapsed": 17068.4, "sps": 5.4, "alpha_loss": 0.004882}
+{"phase": 1, "step": 292855, "episode": 1201, "episode_return": 3649.0207, "episode_length": 1000}
+{"phase": 1, "step": 293000, "episode_return": 3649.0207, "loss": 54.36298, "q1_loss": 54.450706, "q2_loss": 54.275253, "actor_loss": -289.178528, "alpha": 0.027396, "episodes": 1201, "elapsed": 17084.3, "sps": 5.4, "alpha_loss": -0.00879}
+{"phase": 1, "step": 293855, "episode": 1202, "episode_return": 3585.9768, "episode_length": 1000}
+{"phase": 1, "step": 294000, "episode_return": 3585.9768, "loss": 55.559692, "q1_loss": 55.84951, "q2_loss": 55.269878, "actor_loss": -313.183929, "alpha": 0.027754, "episodes": 1202, "elapsed": 17099.9, "sps": 5.5, "alpha_loss": -0.018297}
+{"phase": 1, "step": 294319, "episode": 1203, "episode_return": 1777.4988, "episode_length": 464}
+{"phase": 1, "step": 295000, "episode_return": 1777.4988, "loss": 42.18882, "q1_loss": 41.909748, "q2_loss": 42.467888, "actor_loss": -304.962769, "alpha": 0.028182, "episodes": 1203, "elapsed": 17115.5, "sps": 5.6, "alpha_loss": -0.020841}
+{"phase": 1, "step": 295006, "episode": 1204, "episode_return": 2459.8859, "episode_length": 687}
+{"phase": 1, "step": 295265, "episode": 1205, "episode_return": 929.597, "episode_length": 259}
+{"phase": 1, "step": 296000, "episode_return": 929.597, "loss": 75.42363, "q1_loss": 75.807915, "q2_loss": 75.039352, "actor_loss": -284.095703, "alpha": 0.027476, "episodes": 1205, "elapsed": 17131.1, "sps": 5.6, "alpha_loss": -0.027517}
+{"phase": 1, "step": 296265, "episode": 1206, "episode_return": 3470.5981, "episode_length": 1000}
+{"phase": 1, "step": 296653, "episode": 1207, "episode_return": 1368.2722, "episode_length": 388}
+{"phase": 1, "step": 297000, "episode_return": 1368.2722, "loss": 47.55748, "q1_loss": 47.028519, "q2_loss": 48.086441, "actor_loss": -289.165222, "alpha": 0.028213, "episodes": 1207, "elapsed": 17147.1, "sps": 5.7, "alpha_loss": -0.003949}
+{"phase": 1, "step": 297479, "episode": 1208, "episode_return": 2970.4537, "episode_length": 826}
+{"phase": 1, "step": 298000, "episode_return": 2970.4537, "loss": 48.835678, "q1_loss": 48.118546, "q2_loss": 49.552811, "actor_loss": -294.165955, "alpha": 0.027849, "episodes": 1208, "elapsed": 17162.9, "sps": 5.7, "alpha_loss": 0.007999}
+{"phase": 1, "step": 298479, "episode": 1209, "episode_return": 3527.8192, "episode_length": 1000}
+{"phase": 1, "step": 298702, "episode": 1210, "episode_return": 760.4236, "episode_length": 223}
+{"phase": 1, "step": 299000, "episode_return": 760.4236, "loss": 53.146873, "q1_loss": 52.472969, "q2_loss": 53.820782, "actor_loss": -280.906403, "alpha": 0.027187, "episodes": 1210, "elapsed": 17178.7, "sps": 5.8, "alpha_loss": -0.003849}
+{"phase": 1, "step": 299702, "episode": 1211, "episode_return": 3542.6955, "episode_length": 1000}
+{"phase": 1, "step": 300000, "episode_return": 3542.6955, "loss": 51.485687, "q1_loss": 51.477627, "q2_loss": 51.493748, "actor_loss": -312.86557, "alpha": 0.027642, "episodes": 1211, "elapsed": 17194.4, "sps": 5.8, "alpha_loss": -0.009876}
