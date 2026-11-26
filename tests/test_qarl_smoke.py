@@ -25,13 +25,15 @@ this is a standalone script that exits non-zero on failure.
 import json
 import os
 import sys
+from pathlib import Path
 
 # must be set before torch initialises CUDA
 os.environ.setdefault("CUDA_MPS_PIPE_DIRECTORY", "/tmp/mjb-no-mps")
 os.makedirs("/tmp/mjb-no-mps", exist_ok=True)
 
-if "/root/mjbexp" not in sys.path:
-    sys.path.insert(0, "/root/mjbexp")
+checkout = str(Path(__file__).resolve().parents[1])
+if checkout not in sys.path:
+    sys.path.insert(0, checkout)
 
 import tempfile
 

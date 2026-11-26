@@ -24,6 +24,12 @@ from ..eval.evaluator import evaluate_checkpoint, evaluate_condition
 VARIANTS = (*CF.SR_RMA_VARIANTS, "rma_tuned")
 GATED_VARIANTS = ("sr_strict", "sr_full")
 TAG = "sr-rma-final-v1"
+FIXED_PROTOCOL = "sr_fixed_final"
+FIXED_TAG = "sr-rma-fixed-final-v1"
+FIXED_RECIPE = "configs/sr_rma/fixed_final_v1.json"
+FIXED_MODES = {"sr_full": "betamin", "rma_tuned": "gated"}
+FINAL_PROTOCOLS = ("sr_final", FIXED_PROTOCOL)
+PROTOCOLS = ("sr_smoke", "sr_dev", *FINAL_PROTOCOLS)
 TUNABLES = {
     "rma_tuned": {"batch_size", "adapter_lr", "history_length"},
     "sr_full": {"beta_min", "lambda_probe", "p_beta_one", "history_length", "gate_train_probability"},
@@ -65,6 +71,27 @@ def git_rev(rev):
     ).strip()
 
 
+def _fixed_overrides(args, commit):
+    recipe = json.loads(subprocess.check_output(
+        ["git", "show", f"{commit}:{FIXED_RECIPE}"], cwd=C.EXP_ROOT, text=True,
+    ))
+    selected = recipe.get("selected", {})
+    if (recipe.get("protocol") != FIXED_PROTOCOL or not isinstance(selected, dict)
+            or set(selected) != set(FIXED_MODES)
+            or recipe.get("train_seeds") != list(C.TRAIN_SEEDS)
+            or recipe.get("evaluation_modes") != FIXED_MODES
+            or recipe.get("fixed_beta") != 0.25
+            or not isinstance(selected["sr_full"], dict)
+            or selected["sr_full"].get("beta_min") != recipe["fixed_beta"]):
+        raise ValueError(f"unexpected contents in the committed {FIXED_RECIPE}")
+    if args.algo not in FIXED_MODES:
+        raise ValueError(f"{FIXED_PROTOCOL} supports only sr_full and rma_tuned")
+    overrides = selected[args.algo]
+    if args.config is not None and read_json(args.config) != overrides:
+        raise ValueError(f"--config must match the committed {FIXED_RECIPE}")
+    return overrides
+
+
 def configuration(algo, overrides, budget=None):
     if not isinstance(overrides, dict) or set(overrides).difference(TUNABLES[algo]):
         raise ValueError(f"invalid hyperparameter overrides for {algo}: {overrides}")
@@ -88,7 +115,7 @@ def config_digest(cfg):
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("protocol", choices=("sr_smoke", "sr_dev", "sr_final"))
+    p.add_argument("protocol", choices=PROTOCOLS)
     p.add_argument("algo", choices=VARIANTS)
     p.add_argument("task", choices=C.TASKS)
     p.add_argument("seed", type=int)
@@ -102,26 +129,35 @@ def parser():
     modes.add_argument("--train-only", action="store_true")
     modes.add_argument("--eval-only", action="store_true")
     p.add_argument("--eval-mode", choices=("gated", "beta1", "betamin"), default="gated")
-    p.add_argument("--gate-file", type=Path, help="selection and G1/G2 receipt, required for formal runs")
+    p.add_argument("--gate-file", type=Path, help="selection and G1/G2 receipt for sr_final")
     p.add_argument("--trace", action="store_true", help="record the first three episodes per cell")
     return p
 
 
 def _validate(args, overrides, commit):
     final = args.protocol == "sr_final"
-    if (args.grid == "test") != final:
-        raise ValueError("sr_final requires test; sr_smoke and sr_dev use dev")
+    fixed = args.protocol == FIXED_PROTOCOL
+    if (args.grid == "test") != (final or fixed):
+        raise ValueError("sr_final requires test; sr_fixed_final requires test; sr_smoke and sr_dev use dev")
     if args.budget is not None and (args.protocol != "sr_smoke" or args.budget < 2):
         raise ValueError("--budget is only available for smoke and must be at least 2")
-    if args.eval_mode != "gated" and (not args.eval_only or args.algo not in GATED_VARIANTS):
+    if not fixed and args.eval_mode != "gated" and (not args.eval_only or args.algo not in GATED_VARIANTS):
         raise ValueError("fixed-beta controls require --eval-only and a gated variant")
     if args.trace and args.algo == "rma_tuned":
         raise ValueError("traces require an SR-RMA checkpoint")
     if args.protocol == "sr_dev" and args.seed not in (100, 101):
         raise ValueError("DEV train seeds are 100 and 101")
-    if final:
+    if final or fixed:
         if args.seed not in C.TRAIN_SEEDS or args.stop_after is not None:
             raise ValueError("formal requires a held-out train seed and the full budget")
+    if fixed:
+        if args.algo not in FIXED_MODES or args.eval_mode != FIXED_MODES[args.algo]:
+            raise ValueError(f"{FIXED_PROTOCOL} requires betamin for sr_full and gated for rma_tuned")
+        if args.gate_file is not None:
+            raise ValueError(f"{FIXED_PROTOCOL} uses only the committed recipe")
+        if args.output_root.resolve().is_relative_to(Path(C.EXP_ROOT).resolve()):
+            raise ValueError(f"{FIXED_PROTOCOL} requires an output root outside the frozen checkout")
+    if final:
         if args.gate_file is None:
             raise ValueError(f"formal requires a {TAG} gate receipt")
         receipt = read_json(args.gate_file)
@@ -131,11 +167,12 @@ def _validate(args, overrides, commit):
                 or set(selected) != set(VARIANTS) or selected[args.algo] != overrides
                 or getattr(CF, "SR_RMA_SELECTED", None) != selected):
             raise ValueError("gate receipt, current commit and selected overrides must match")
-        if git_rev(f"refs/tags/{TAG}^{{commit}}") != commit:
-            raise ValueError(f"current commit is not tagged {TAG}")
-        root = Path(C.EXP_ROOT)
+    if final or fixed:
+        tag = FIXED_TAG if fixed else TAG
+        if git_rev(f"refs/tags/{tag}^{{commit}}") != commit:
+            raise ValueError(f"current commit is not tagged {tag}")
         if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal"],
-                                   cwd=root, text=True).strip():
+                                   cwd=C.EXP_ROOT, text=True).strip():
             raise ValueError("formal code must match the tagged commit")
 
 
@@ -166,7 +203,8 @@ def _save_frame(frame, path):
 
 
 def _manifest_path(root, protocol):
-    name = "test_eval_manifest" if protocol == "sr_final" else protocol
+    formal_names = {"sr_final": "test_eval_manifest", FIXED_PROTOCOL: "fixed_test_eval_manifest"}
+    name = formal_names.get(protocol, protocol)
     return root / "reports" / "sr_rma" / f"{name}.jsonl"
 
 
@@ -192,7 +230,7 @@ def _record_results(root, score_dir, records, info, traces):
         for key in ("algo", "task", "train_seed", "eval_mode", "checkpoint_sha256"):
             trace_frame[key] = info[key]
         _save_frame(trace_frame, trace_path)
-    if info["protocol"] in ("sr_dev", "sr_final"):
+    if info["protocol"] in ("sr_dev", *FINAL_PROTOCOLS):
         combined = root / "episodes" / info["protocol"] / info["algo"]
         if info["protocol"] == "sr_dev":
             combined /= info["config_hash"][:8]
@@ -210,21 +248,41 @@ def _record_results(root, score_dir, records, info, traces):
             handle.write(json.dumps(info, allow_nan=False) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
-    if info["protocol"] in ("sr_dev", "sr_final") and info["eval_mode"] == "gated":
+    fixed_primary = (info["protocol"] == FIXED_PROTOCOL
+                     and info["eval_mode"] == FIXED_MODES[info["algo"]])
+    if fixed_primary or (info["protocol"] in ("sr_dev", "sr_final") and info["eval_mode"] == "gated"):
         with locked(root / ".runs-sr.lock"):
             with (root / "runs.jsonl").open("a") as handle:
                 handle.write(json.dumps(info, allow_nan=False) + "\n")
 
 
+def _bind_fixed_result_root(root, commit):
+    receipt = _manifest_path(root, FIXED_PROTOCOL).with_name("fixed_freeze.json")
+    frozen = dict(protocol=FIXED_PROTOCOL, tag=FIXED_TAG, commit=commit)
+    with locked(receipt.with_suffix(".lock")):
+        if receipt.exists():
+            if read_json(receipt) != frozen:
+                raise ValueError("fixed formal output root belongs to a different frozen commit")
+        else:
+            atomic_json(receipt, frozen)
+
+
 def run(args):
-    overrides = read_json(args.config) if args.config else {}
     commit = git_rev("HEAD")
+    if args.protocol == FIXED_PROTOCOL:
+        overrides = _fixed_overrides(args, commit)
+    else:
+        overrides = read_json(args.config) if args.config else {}
     _validate(args, overrides, commit)
     cfg = configuration(args.algo, overrides, args.budget)
+    if args.protocol == FIXED_PROTOCOL and cfg["budget"] != C.BUDGET_SHARED:
+        raise ValueError("frozen recipe must use the full shared budget")
     sha = config_digest(cfg)
     root = args.output_root.resolve()
+    if args.protocol == FIXED_PROTOCOL:
+        _bind_fixed_result_root(root, commit)
     job_dir = root / "runs" / args.protocol / args.algo
-    if args.protocol != "sr_final":
+    if args.protocol not in FINAL_PROTOCOLS:
         job_dir /= sha[:8]
     job_dir = job_dir / args.task / f"seed{args.seed}"
     target = cfg["budget"]
@@ -242,9 +300,30 @@ def run(args):
             return _run_locked(args, overrides, commit, cfg, sha, root, job_dir)
         except Exception:
             status_path = job_dir / "status.json"
-            if status_path.exists() and read_json(status_path)["state"] == "TRAINING":
-                atomic_json(status_path, {"state": "FAILED", "phase": "eval_or_checkpoint"})
+            if status_path.exists():
+                state = read_json(status_path)["state"]
+                if state == "TRAINING":
+                    atomic_json(status_path, {"state": "FAILED", "phase": "eval_or_checkpoint"})
+                elif state == "EVALUATING" and args.protocol == FIXED_PROTOCOL:
+                    atomic_json(status_path, {"state": "FAILED", "phase": "eval"})
             raise
+
+
+def _seal_fixed_checkpoint(args, job_dir, commit, config_hash, steps):
+    checkpoint = job_dir / "ckpt" / "final.pt"
+    digest = sha_file(checkpoint)
+    receipt = job_dir / "trained.json"
+    expected = dict(protocol=FIXED_PROTOCOL, algo=args.algo, task=args.task, train_seed=args.seed,
+                    commit=commit, config_hash=config_hash, real_transitions=steps,
+                    checkpoint_sha256=digest)
+    if receipt.exists():
+        if read_json(receipt) != expected:
+            raise ValueError(f"fixed formal checkpoint or training provenance changed: {checkpoint}")
+    elif args.eval_only:
+        raise ValueError(f"fixed formal evaluation requires a completed training receipt: {receipt}")
+    else:
+        atomic_json(receipt, expected)
+    return digest
 
 
 def _run_locked(args, overrides, commit, cfg, sha, root, job_dir):
@@ -285,7 +364,11 @@ def _run_locked(args, overrides, commit, cfg, sha, root, job_dir):
     steps = int(read_json(counter_path)["real_transitions"])
     if not 0 < steps <= target or (steps < target and args.stop_after != steps):
         raise ValueError(f"real-transition counter {steps} does not match requested budget/stop")
+    trained_hash = (_seal_fixed_checkpoint(args, job_dir, commit, sha, steps)
+                    if args.protocol == FIXED_PROTOCOL else None)
     if args.train_only:
+        if args.protocol == FIXED_PROTOCOL and (job_dir / f"evaluation.{args.eval_mode}.json").exists():
+            return 0
         if not status_path.exists() or read_json(status_path)["state"] != "DONE":
             atomic_json(status_path, {"state": "TRAINED" if steps == target else "PAUSED",
                                       "real_transitions": steps})
@@ -307,18 +390,23 @@ def _run_locked(args, overrides, commit, cfg, sha, root, job_dir):
         else:
             ckpt = job_dir / "ckpt" / "preview.pt"
     return _score(args, mod, commit, cfg, sha, root, job_dir, status_path, ckpt, score_dir,
-                  steps, partial)
+                  steps, partial, trained_hash)
 
 
 def _score(args, mod, commit, cfg, sha, root, job_dir, status_path, ckpt, score_dir,
-           steps, partial):
+           steps, partial, trained_hash=None):
     score_dir.mkdir(parents=True, exist_ok=True)
     done_path = score_dir / f"evaluation.{args.eval_mode}.json"
     snapshot = score_dir / "checkpoint.pt" if partial else ckpt
     if done_path.exists():
         previous = read_json(done_path)
-        if previous["state"] != "DONE" or previous["checkpoint_sha256"] != sha_file(snapshot):
+        digest = trained_hash if trained_hash is not None else sha_file(snapshot)
+        if previous["state"] != "DONE" or previous["checkpoint_sha256"] != digest:
             raise RuntimeError(f"evaluation was already claimed or checkpoint changed: {done_path}")
+        if args.protocol == FIXED_PROTOCOL:
+            if not (score_dir / f"episodes.{args.eval_mode}.parquet").is_file():
+                raise FileNotFoundError(f"completed fixed formal evaluation is missing its shard: {score_dir}")
+            atomic_json(status_path, {"state": "DONE", "real_transitions": steps, "manifest": previous})
         print(f"[sr] already evaluated {args.eval_mode}: {score_dir}", flush=True)
         return 0
 
@@ -327,6 +415,8 @@ def _score(args, mod, commit, cfg, sha, root, job_dir, status_path, ckpt, score_
         shutil.copyfile(ckpt, tmp)
         tmp.replace(snapshot)
     checkpoint_sha = sha_file(snapshot)
+    if trained_hash is not None and checkpoint_sha != trained_hash:
+        raise ValueError("checkpoint changed between training and fixed formal evaluation")
     eval_cfg = dict(cfg, eval_mode=args.eval_mode, allow_preview=partial)
     if partial and args.algo == "rma_tuned":
         adapter = mod.load_nominal_expert_adapter(snapshot, eval_cfg)
@@ -345,11 +435,15 @@ def _score(args, mod, commit, cfg, sha, root, job_dir, status_path, ckpt, score_
     train_metrics = job_dir / "train_metrics.json"
     if train_metrics.exists():
         info.update(read_json(train_metrics))
-    if args.protocol == "sr_final":
+    if args.protocol in FINAL_PROTOCOLS:
         atomic_json(done_path, info)
+    if args.protocol == FIXED_PROTOCOL:
+        atomic_json(status_path, {"state": "EVALUATING", "real_transitions": steps})
     records, elapsed, traces = _evaluate(adapter, args.task, conditions, seeds, args.trace)
     if len(records) != len(conditions) * len(seeds):
         raise ValueError("unexpected episode count")
+    if trained_hash is not None and sha_file(snapshot) != trained_hash:
+        raise ValueError("checkpoint changed during fixed formal evaluation")
     info.update(state="DONE", n_eval_episodes=len(records), eval_wall_s=elapsed,
                 finished_at=_timestamp())
     _record_results(root, score_dir, records, info, traces)
