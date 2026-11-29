@@ -22,13 +22,26 @@ from .. import grids
 from ..eval.evaluator import evaluate_checkpoint, evaluate_condition
 
 VARIANTS = (*CF.SR_RMA_VARIANTS, "rma_tuned")
-GATED_VARIANTS = ("sr_strict", "sr_full")
+GATED_VARIANTS = ("sr_strict", "sr_full", "sr_full_nodyn", "sr_full_noprobe")
 TAG = "sr-rma-final-v1"
 FIXED_PROTOCOL = "sr_fixed_final"
 FIXED_TAG = "sr-rma-fixed-final-v1"
 FIXED_RECIPE = "configs/sr_rma/fixed_final_v1.json"
 FIXED_MODES = {"sr_full": "betamin", "rma_tuned": "gated"}
-FINAL_PROTOCOLS = ("sr_final", FIXED_PROTOCOL)
+ABLATION_PROTOCOL = "sr_fixed_ablation"
+ABLATION_TAG = "sr-rma-fixed-ablation-v1"
+ABLATION_RECIPE = "configs/sr_rma/fixed_ablation_v1.json"
+ABLATION_MODES = {"sr_full_nodyn": "betamin", "sr_full_noprobe": "betamin"}
+ABLATION_TRAIN_SEEDS = (0, 1, 2)
+RECIPE_SPECS = {
+    FIXED_PROTOCOL: dict(tag=FIXED_TAG, recipe=FIXED_RECIPE, modes=FIXED_MODES,
+                         seeds=list(C.TRAIN_SEEDS), freeze="fixed_freeze.json",
+                         manifest="fixed_test_eval_manifest"),
+    ABLATION_PROTOCOL: dict(tag=ABLATION_TAG, recipe=ABLATION_RECIPE, modes=ABLATION_MODES,
+                            seeds=list(ABLATION_TRAIN_SEEDS), freeze="ablation_freeze.json",
+                            manifest="fixed_ablation_eval_manifest"),
+}
+FINAL_PROTOCOLS = ("sr_final", FIXED_PROTOCOL, ABLATION_PROTOCOL)
 PROTOCOLS = ("sr_smoke", "sr_dev", *FINAL_PROTOCOLS)
 TUNABLES = {
     "rma_tuned": {"batch_size", "adapter_lr", "history_length"},
@@ -36,6 +49,10 @@ TUNABLES = {
     "sr_strict": {"beta_min", "lambda_probe", "p_beta_one", "history_length", "gate_train_probability"},
     "sr_c": {"history_length"},
     "sr_ca": {"lambda_probe", "history_length"},
+    "sr_full_nodyn": {"beta_min", "lambda_probe", "p_beta_one", "history_length",
+                      "gate_train_probability", "detach_pred_grad"},
+    "sr_full_noprobe": {"beta_min", "lambda_probe", "p_beta_one", "history_length",
+                        "gate_train_probability"},
 }
 
 
@@ -71,24 +88,32 @@ def git_rev(rev):
     ).strip()
 
 
-def _fixed_overrides(args, commit):
+def _recipe_overrides(args, commit):
+    """Read and validate the committed recipe of a frozen fixed-beta protocol."""
+    spec = RECIPE_SPECS[args.protocol]
     recipe = json.loads(subprocess.check_output(
-        ["git", "show", f"{commit}:{FIXED_RECIPE}"], cwd=C.EXP_ROOT, text=True,
+        ["git", "show", f"{commit}:{spec['recipe']}"], cwd=C.EXP_ROOT, text=True,
     ))
     selected = recipe.get("selected", {})
-    if (recipe.get("protocol") != FIXED_PROTOCOL or not isinstance(selected, dict)
-            or set(selected) != set(FIXED_MODES)
-            or recipe.get("train_seeds") != list(C.TRAIN_SEEDS)
-            or recipe.get("evaluation_modes") != FIXED_MODES
+    if (recipe.get("protocol") != args.protocol or not isinstance(selected, dict)
+            or set(selected) != set(spec["modes"])
+            or recipe.get("train_seeds") != spec["seeds"]
+            or recipe.get("evaluation_modes") != spec["modes"]
             or recipe.get("fixed_beta") != 0.25
-            or not isinstance(selected["sr_full"], dict)
-            or selected["sr_full"].get("beta_min") != recipe["fixed_beta"]):
-        raise ValueError(f"unexpected contents in the committed {FIXED_RECIPE}")
-    if args.algo not in FIXED_MODES:
-        raise ValueError(f"{FIXED_PROTOCOL} supports only sr_full and rma_tuned")
+            or any(not isinstance(item, dict) for item in selected.values())):
+        raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
+    if any(selected[algo].get("beta_min") != recipe["fixed_beta"]
+           for algo in spec["modes"] if algo in CF.SR_RMA_VARIANTS):
+        raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
+    if args.protocol == ABLATION_PROTOCOL and (
+            selected["sr_full_nodyn"].get("detach_pred_grad") is not True
+            or selected["sr_full_noprobe"].get("lambda_probe") != 0):
+        raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
+    if args.algo not in spec["modes"]:
+        raise ValueError(f"{args.protocol} supports only {' and '.join(spec['modes'])}")
     overrides = selected[args.algo]
     if args.config is not None and read_json(args.config) != overrides:
-        raise ValueError(f"--config must match the committed {FIXED_RECIPE}")
+        raise ValueError(f"--config must match the committed {spec['recipe']}")
     return overrides
 
 
@@ -136,27 +161,31 @@ def parser():
 
 def _validate(args, overrides, commit):
     final = args.protocol == "sr_final"
-    fixed = args.protocol == FIXED_PROTOCOL
-    if (args.grid == "test") != (final or fixed):
-        raise ValueError("sr_final requires test; sr_fixed_final requires test; sr_smoke and sr_dev use dev")
+    spec = RECIPE_SPECS.get(args.protocol)
+    formal = final or spec is not None
+    if (args.grid == "test") != formal:
+        raise ValueError("sr_final requires test; sr_fixed_final requires test; "
+                         "sr_fixed_ablation requires test; sr_smoke and sr_dev use dev")
     if args.budget is not None and (args.protocol != "sr_smoke" or args.budget < 2):
         raise ValueError("--budget is only available for smoke and must be at least 2")
-    if not fixed and args.eval_mode != "gated" and (not args.eval_only or args.algo not in GATED_VARIANTS):
+    if spec is None and args.eval_mode != "gated" and (not args.eval_only or args.algo not in GATED_VARIANTS):
         raise ValueError("fixed-beta controls require --eval-only and a gated variant")
     if args.trace and args.algo == "rma_tuned":
         raise ValueError("traces require an SR-RMA checkpoint")
     if args.protocol == "sr_dev" and args.seed not in (100, 101):
         raise ValueError("DEV train seeds are 100 and 101")
-    if final or fixed:
-        if args.seed not in C.TRAIN_SEEDS or args.stop_after is not None:
+    if formal:
+        seeds = C.TRAIN_SEEDS if final else spec["seeds"]
+        if args.seed not in seeds or args.stop_after is not None:
             raise ValueError("formal requires a held-out train seed and the full budget")
-    if fixed:
-        if args.algo not in FIXED_MODES or args.eval_mode != FIXED_MODES[args.algo]:
-            raise ValueError(f"{FIXED_PROTOCOL} requires betamin for sr_full and gated for rma_tuned")
+    if spec is not None:
+        if args.algo not in spec["modes"] or args.eval_mode != spec["modes"][args.algo]:
+            pairs = " and ".join(f"{spec['modes'][algo]} for {algo}" for algo in spec["modes"])
+            raise ValueError(f"{args.protocol} requires {pairs}")
         if args.gate_file is not None:
-            raise ValueError(f"{FIXED_PROTOCOL} uses only the committed recipe")
+            raise ValueError(f"{args.protocol} uses only the committed recipe")
         if args.output_root.resolve().is_relative_to(Path(C.EXP_ROOT).resolve()):
-            raise ValueError(f"{FIXED_PROTOCOL} requires an output root outside the frozen checkout")
+            raise ValueError(f"{args.protocol} requires an output root outside the frozen checkout")
     if final:
         if args.gate_file is None:
             raise ValueError(f"formal requires a {TAG} gate receipt")
@@ -167,8 +196,8 @@ def _validate(args, overrides, commit):
                 or set(selected) != set(VARIANTS) or selected[args.algo] != overrides
                 or getattr(CF, "SR_RMA_SELECTED", None) != selected):
             raise ValueError("gate receipt, current commit and selected overrides must match")
-    if final or fixed:
-        tag = FIXED_TAG if fixed else TAG
+    if formal:
+        tag = spec["tag"] if spec is not None else TAG
         if git_rev(f"refs/tags/{tag}^{{commit}}") != commit:
             raise ValueError(f"current commit is not tagged {tag}")
         if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal"],
@@ -203,7 +232,8 @@ def _save_frame(frame, path):
 
 
 def _manifest_path(root, protocol):
-    formal_names = {"sr_final": "test_eval_manifest", FIXED_PROTOCOL: "fixed_test_eval_manifest"}
+    formal_names = {"sr_final": "test_eval_manifest", FIXED_PROTOCOL: "fixed_test_eval_manifest",
+                    ABLATION_PROTOCOL: "fixed_ablation_eval_manifest"}
     name = formal_names.get(protocol, protocol)
     return root / "reports" / "sr_rma" / f"{name}.jsonl"
 
@@ -248,39 +278,41 @@ def _record_results(root, score_dir, records, info, traces):
             handle.write(json.dumps(info, allow_nan=False) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
-    fixed_primary = (info["protocol"] == FIXED_PROTOCOL
-                     and info["eval_mode"] == FIXED_MODES[info["algo"]])
-    if fixed_primary or (info["protocol"] in ("sr_dev", "sr_final") and info["eval_mode"] == "gated"):
+    spec = RECIPE_SPECS.get(info["protocol"])
+    primary = (spec is not None and info["algo"] in spec["modes"]
+               and info["eval_mode"] == spec["modes"][info["algo"]])
+    if primary or (info["protocol"] in ("sr_dev", "sr_final") and info["eval_mode"] == "gated"):
         with locked(root / ".runs-sr.lock"):
             with (root / "runs.jsonl").open("a") as handle:
                 handle.write(json.dumps(info, allow_nan=False) + "\n")
 
 
-def _bind_fixed_result_root(root, commit):
-    receipt = _manifest_path(root, FIXED_PROTOCOL).with_name("fixed_freeze.json")
-    frozen = dict(protocol=FIXED_PROTOCOL, tag=FIXED_TAG, commit=commit)
+def _bind_result_root(root, commit, protocol):
+    spec = RECIPE_SPECS[protocol]
+    receipt = _manifest_path(root, protocol).with_name(spec["freeze"])
+    frozen = dict(protocol=protocol, tag=spec["tag"], commit=commit)
     with locked(receipt.with_suffix(".lock")):
         if receipt.exists():
             if read_json(receipt) != frozen:
-                raise ValueError("fixed formal output root belongs to a different frozen commit")
+                raise ValueError("formal output root belongs to a different frozen commit")
         else:
             atomic_json(receipt, frozen)
 
 
 def run(args):
     commit = git_rev("HEAD")
-    if args.protocol == FIXED_PROTOCOL:
-        overrides = _fixed_overrides(args, commit)
+    if args.protocol in RECIPE_SPECS:
+        overrides = _recipe_overrides(args, commit)
     else:
         overrides = read_json(args.config) if args.config else {}
     _validate(args, overrides, commit)
     cfg = configuration(args.algo, overrides, args.budget)
-    if args.protocol == FIXED_PROTOCOL and cfg["budget"] != C.BUDGET_SHARED:
+    if args.protocol in RECIPE_SPECS and cfg["budget"] != C.BUDGET_SHARED:
         raise ValueError("frozen recipe must use the full shared budget")
     sha = config_digest(cfg)
     root = args.output_root.resolve()
-    if args.protocol == FIXED_PROTOCOL:
-        _bind_fixed_result_root(root, commit)
+    if args.protocol in RECIPE_SPECS:
+        _bind_result_root(root, commit, args.protocol)
     job_dir = root / "runs" / args.protocol / args.algo
     if args.protocol not in FINAL_PROTOCOLS:
         job_dir /= sha[:8]
@@ -304,23 +336,23 @@ def run(args):
                 state = read_json(status_path)["state"]
                 if state == "TRAINING":
                     atomic_json(status_path, {"state": "FAILED", "phase": "eval_or_checkpoint"})
-                elif state == "EVALUATING" and args.protocol == FIXED_PROTOCOL:
+                elif state == "EVALUATING" and args.protocol in RECIPE_SPECS:
                     atomic_json(status_path, {"state": "FAILED", "phase": "eval"})
             raise
 
 
-def _seal_fixed_checkpoint(args, job_dir, commit, config_hash, steps):
+def _seal_formal_checkpoint(args, job_dir, commit, config_hash, steps):
     checkpoint = job_dir / "ckpt" / "final.pt"
     digest = sha_file(checkpoint)
     receipt = job_dir / "trained.json"
-    expected = dict(protocol=FIXED_PROTOCOL, algo=args.algo, task=args.task, train_seed=args.seed,
+    expected = dict(protocol=args.protocol, algo=args.algo, task=args.task, train_seed=args.seed,
                     commit=commit, config_hash=config_hash, real_transitions=steps,
                     checkpoint_sha256=digest)
     if receipt.exists():
         if read_json(receipt) != expected:
-            raise ValueError(f"fixed formal checkpoint or training provenance changed: {checkpoint}")
+            raise ValueError(f"formal checkpoint or training provenance changed: {checkpoint}")
     elif args.eval_only:
-        raise ValueError(f"fixed formal evaluation requires a completed training receipt: {receipt}")
+        raise ValueError(f"formal evaluation requires a completed training receipt: {receipt}")
     else:
         atomic_json(receipt, expected)
     return digest
@@ -364,10 +396,10 @@ def _run_locked(args, overrides, commit, cfg, sha, root, job_dir):
     steps = int(read_json(counter_path)["real_transitions"])
     if not 0 < steps <= target or (steps < target and args.stop_after != steps):
         raise ValueError(f"real-transition counter {steps} does not match requested budget/stop")
-    trained_hash = (_seal_fixed_checkpoint(args, job_dir, commit, sha, steps)
-                    if args.protocol == FIXED_PROTOCOL else None)
+    trained_hash = (_seal_formal_checkpoint(args, job_dir, commit, sha, steps)
+                    if args.protocol in RECIPE_SPECS else None)
     if args.train_only:
-        if args.protocol == FIXED_PROTOCOL and (job_dir / f"evaluation.{args.eval_mode}.json").exists():
+        if args.protocol in RECIPE_SPECS and (job_dir / f"evaluation.{args.eval_mode}.json").exists():
             return 0
         if not status_path.exists() or read_json(status_path)["state"] != "DONE":
             atomic_json(status_path, {"state": "TRAINED" if steps == target else "PAUSED",
@@ -403,9 +435,9 @@ def _score(args, mod, commit, cfg, sha, root, job_dir, status_path, ckpt, score_
         digest = trained_hash if trained_hash is not None else sha_file(snapshot)
         if previous["state"] != "DONE" or previous["checkpoint_sha256"] != digest:
             raise RuntimeError(f"evaluation was already claimed or checkpoint changed: {done_path}")
-        if args.protocol == FIXED_PROTOCOL:
+        if args.protocol in RECIPE_SPECS:
             if not (score_dir / f"episodes.{args.eval_mode}.parquet").is_file():
-                raise FileNotFoundError(f"completed fixed formal evaluation is missing its shard: {score_dir}")
+                raise FileNotFoundError(f"completed formal evaluation is missing its shard: {score_dir}")
             atomic_json(status_path, {"state": "DONE", "real_transitions": steps, "manifest": previous})
         print(f"[sr] already evaluated {args.eval_mode}: {score_dir}", flush=True)
         return 0
@@ -416,7 +448,7 @@ def _score(args, mod, commit, cfg, sha, root, job_dir, status_path, ckpt, score_
         tmp.replace(snapshot)
     checkpoint_sha = sha_file(snapshot)
     if trained_hash is not None and checkpoint_sha != trained_hash:
-        raise ValueError("checkpoint changed between training and fixed formal evaluation")
+        raise ValueError("checkpoint changed between training and formal evaluation")
     eval_cfg = dict(cfg, eval_mode=args.eval_mode, allow_preview=partial)
     if partial and args.algo == "rma_tuned":
         adapter = mod.load_nominal_expert_adapter(snapshot, eval_cfg)
@@ -437,13 +469,13 @@ def _score(args, mod, commit, cfg, sha, root, job_dir, status_path, ckpt, score_
         info.update(read_json(train_metrics))
     if args.protocol in FINAL_PROTOCOLS:
         atomic_json(done_path, info)
-    if args.protocol == FIXED_PROTOCOL:
+    if args.protocol in RECIPE_SPECS:
         atomic_json(status_path, {"state": "EVALUATING", "real_transitions": steps})
     records, elapsed, traces = _evaluate(adapter, args.task, conditions, seeds, args.trace)
     if len(records) != len(conditions) * len(seeds):
         raise ValueError("unexpected episode count")
     if trained_hash is not None and sha_file(snapshot) != trained_hash:
-        raise ValueError("checkpoint changed during fixed formal evaluation")
+        raise ValueError("checkpoint changed during formal evaluation")
     info.update(state="DONE", n_eval_episodes=len(records), eval_wall_s=elapsed,
                 finished_at=_timestamp())
     _record_results(root, score_dir, records, info, traces)

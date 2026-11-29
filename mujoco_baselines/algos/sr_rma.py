@@ -222,8 +222,12 @@ class _Training:
         cfg = self.cfg
         hist = self.histories(replay, idx)
         z = self.modules["encoder"](hist)
-        context = self.tensor((replay.context[idx] - 1.0) / 0.1)
-        probe_loss = F.mse_loss(self.modules["probe"](z), context)
+        # lambda_probe == 0 is the no-probe ablation: skip reading the probe
+        # labels and the probe loss so that branch carries no gradient at all.
+        probe_loss = z.new_zeros(())
+        if cfg["lambda_probe"]:
+            context = self.tensor((replay.context[idx] - 1.0) / 0.1)
+            probe_loss = F.mse_loss(self.modules["probe"](z), context)
         dyn_loss = z.new_zeros(())
         cons_loss = z.new_zeros(())
         if cfg["encoder_loss"] == "label":
@@ -232,8 +236,12 @@ class _Training:
             obs = replay.obs[idx]
             obs2 = replay.next_obs[idx]
             action = self.tensor(replay.action[idx])
+            # detach_pred_grad is the no-dynamics-supervision ablation: the
+            # prediction head still trains on z, but L_dyn no longer reaches
+            # the history encoder. Consistency and probe keep the plain z.
+            supervision = z.detach() if cfg.get("detach_pred_grad") else z
             pred = self.modules["forward_head"](
-                torch.cat((self.tensor(self.norm_obs(obs)), action, z), dim=-1))
+                torch.cat((self.tensor(self.norm_obs(obs)), action, supervision), dim=-1))
             dyn_loss = F.mse_loss(pred, self.tensor(self.delta_norm.normalize(obs2 - obs)))
             other = replay.sample_same_episode(idx, rng)
             with torch.no_grad():
@@ -395,6 +403,10 @@ def train(job_dir, task, seed, cfg):
         raise ValueError("invalid risk level or gate window")
     if cfg["encoder_loss"] not in ("label", "dyn") or cfg["risk"] not in ("none", "fixed", "gated"):
         raise ValueError("unknown encoder loss or risk mode")
+    if cfg["encoder_loss"] == "label" and not cfg["lambda_probe"]:
+        raise ValueError("label encoder loss requires the probe term")
+    if "detach_pred_grad" in cfg and not isinstance(cfg["detach_pred_grad"], bool):
+        raise ValueError("detach_pred_grad must be a boolean")
     gate_train_probability = float(cfg.get("gate_train_probability", 0.0))
     gate_train_start = int(cfg.get("gate_train_start", 200_000))
     gate_train_calib_interval = int(cfg.get("gate_train_calib_interval", 50_000))

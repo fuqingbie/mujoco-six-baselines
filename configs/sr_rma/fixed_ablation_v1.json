@@ -1,0 +1,49 @@
+{
+  "protocol": "sr_fixed_ablation",
+  "fixed_beta": 0.25,
+  "train_seeds": [
+    0,
+    1,
+    2
+  ],
+  "evaluation_modes": {
+    "sr_full_nodyn": "betamin",
+    "sr_full_noprobe": "betamin"
+  },
+  "selected": {
+    "sr_full_nodyn": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.5,
+      "lambda_probe": 0.1,
+      "p_beta_one": 0.25,
+      "detach_pred_grad": true
+    },
+    "sr_full_noprobe": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.5,
+      "lambda_probe": 0.0,
+      "p_beta_one": 0.25
+    }
+  },
+  "baseline": {
+    "protocol": "sr_fixed_final",
+    "tag": "sr-rma-fixed-final-v1",
+    "commit": "c7acfe454b2bd2ac66e47378769bb9a705685ad1",
+    "recipe": "configs/sr_rma/fixed_final_v1.json",
+    "sr_full_config_hash": "9a7f0af0165ce1c9d07eedb8895f25762defbfee6333ac6b4246dd66fc6e8756"
+  },
+  "selection_provenance": {
+    "as_of_beijing": "2026-11-29T23:45:00+08:00",
+    "criterion": "both ablations train from the frozen SR-RMA Full recipe; each variant changes exactly one term relative to the committed Full configuration",
+    "changes": {
+      "sr_full_nodyn": "detach_pred_grad=true routes a detached z into the next-state prediction head, blocking the L_dyn gradient to the history encoder; the prediction head, the training gate and its calibration continue unchanged",
+      "sr_full_noprobe": "lambda_probe=0 skips the mass/friction probe labels and loss in the encoder update; the critic keeps the true mass/friction context input"
+    },
+    "budget": 3000000,
+    "first_batch_seeds": [
+      0,
+      1,
+      2
+    ]
+  }
+}

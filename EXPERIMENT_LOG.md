@@ -122,3 +122,13 @@ python -m mujoco_baselines.phase_a.rmbpo_eval <mbpo|rmbpo> <task>
 - 三个任务在本地完成各 3,000 步的训练、保存、恢复和开发格评测。旧版 RMA 的前 2,000 个动作连同进入梯度更新阶段后的动作逐位一致。CLI 另经 Hopper 分段训练、冻结门控以及同检查点固定 β 冒烟。
 - G1 使用早期 2.5–5 万步和末期 25–30 万步的前向损失中位数，并取最近 20 个完整训练回合比较回报。RMA-tuned 在 G1 的分段检查仅用固定名义参数输入评估 Phase 1 专家，正式结果使用完整训练后的历史适配策略。开发配置得分接近时，使用同一原版 RMA 任务尺度衡量最差 10% 格点回报。
 - H20 的 G1 长烟测、CPU/CUDA 吞吐对比、96 个开发训练、G2 和正式测试均尚无观测结果。正式配置和 tag 待 G1/G2 证据齐全后冻结。旧基线训练未迁移或停止。
+
+## 11. 固定 β 两组消融协议（2026-11-29，北京时间）
+
+任务：`/root/code/1117动力学/03_SR-RMA_固定β消融实验_Coding_Agent执行任务.md`。从冻结提交 c7acfe454（tag `sr-rma-fixed-final-v1`）开独立工作树 `/root/mjbexp-sr-rma-ablation`，新增协议 `sr_fixed_ablation`，输出根 `/root/mjbexp-sr-rma-ablation-results`。
+
+- **两个变体**（均从 Full 配方出发，只改一项）：`sr_full_nodyn` 仅在 `update_encoder` 把送入预测头的 z 换成 `z.detach()`（L_dyn 不再回传历史编码器；预测头、门控与校准照常）；`sr_full_noprobe` 仅把 `lambda_probe` 0.1→0（跳过 probe 标签读取与损失；critic 的真实质量/摩擦输入保留）。开关经 `configs/sr_rma/fixed_ablation_v1.json` 显式配置；种子清单 [0,1,2] 冻结于该配方。
+- **Full 不变性**：有效配置差异各恰 1 个字段（detach_pred_grad / lambda_probe），Full 配置哈希保持 9a7f0af0…；3000 步 Hopper 全尺寸对照训练在冻结检出与新工作树产出字节一致的 final.pt（SHA 80ee7d4d…）与回合日志——重构对 Full 轨迹零影响。
+- **基准行预读**：种子 0–2 复算 Full 2,587/10,079/5,648、原 RMA 1,404/7,431/3,493（五种子档案 2,415/9,749/6,000 与 1,392/7,334/3,113 交叉核验一致）。
+- **验收链**：训练回执 trained.json（协议/变体/种子/配置哈希/提交/步数/检查点 SHA）→ evaluation.betamin.json → 逐回合分片与合并 parquet → fixed_ablation_eval_manifest.jsonl → runs.jsonl；报告 `mujoco_baselines/report_sr_ablation.py` 全链核验（显式三种子）后出主表。
+- **验证（2026-11-29 启动前）**：全套回归 62/62 通过（旧 35 + 新 27：梯度阻断/损失等值/门控冒烟/协议收据/报告缺口）；GPU 烟测两变体各 9000 步（6200 停→续训→CPU betamin 评估 160 回合，回报有限）；noprobe 的 L_probe 恰为 0.0、nodyn 的 L_probe>0 且 L_dyn 数值与 Full 逐位一致；启动器 dry run 恰好 18 训练 + 18 评估。

@@ -103,6 +103,11 @@ SR_RMA_VARIANTS = {
     "sr_ca": dict(risk="none"),
     "sr_strict": {},
     "sr_full": dict(action_pert=True),
+    # Ablation baselines: both start from the identical Full recipe; the only
+    # differences enter through the frozen ablation recipe's overrides
+    # (detach_pred_grad for sr_full_nodyn, lambda_probe=0 for sr_full_noprobe).
+    "sr_full_nodyn": dict(action_pert=True),
+    "sr_full_noprobe": dict(action_pert=True),
 }
 
 RMA_TUNED = dict(RMA, batch_size=256, obs_norm=True)
