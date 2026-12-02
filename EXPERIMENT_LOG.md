@@ -132,3 +132,20 @@ python -m mujoco_baselines.phase_a.rmbpo_eval <mbpo|rmbpo> <task>
 - **基准行预读**：种子 0–2 复算 Full 2,587/10,079/5,648、原 RMA 1,404/7,431/3,493（五种子档案 2,415/9,749/6,000 与 1,392/7,334/3,113 交叉核验一致）。
 - **验收链**：训练回执 trained.json（协议/变体/种子/配置哈希/提交/步数/检查点 SHA）→ evaluation.betamin.json → 逐回合分片与合并 parquet → fixed_ablation_eval_manifest.jsonl → runs.jsonl；报告 `mujoco_baselines/report_sr_ablation.py` 全链核验（显式三种子）后出主表。
 - **验证（2026-11-29 启动前）**：全套回归 62/62 通过（旧 35 + 新 27：梯度阻断/损失等值/门控冒烟/协议收据/报告缺口）；GPU 烟测两变体各 9000 步（6200 停→续训→CPU betamin 评估 160 回合，回报有限）；noprobe 的 L_probe 恰为 0.0、nodyn 的 L_probe>0 且 L_dyn 数值与 Full 逐位一致；启动器 dry run 恰好 18 训练 + 18 评估。
+
+## 12. 首批消融终局（2026-12-02，北京时间）
+
+18/18 训练+评估零失败（11-29 16:15 → 12-02 20:01，墙钟 ~76h，54M 步；中途外部租户占 GPU 使聚合吞吐 251→174 sps 约 20h，全程零人工干预）。回执链验收：单一提交 23f9fa9、两配置哈希（nodyn e6229050…/noprobe 1311b5e1…）、全部 3M 步、betamin/CPU、2730-4650-1950 回合/检查点、合计 55,980 评估回合、18 份 trained.json 检查点 SHA-256 全部复核一致。
+
+主表（种子 0–2 等权，全扰动网格原始平均回报；括号为消融−Full 同种子配对差）：
+
+| 方法 | hopper | halfcheetah | walker2d |
+|---|---|---|---|
+| 原 RMA（0–2 复算） | 1,404 | 7,431 | 3,493 |
+| SR-RMA Full（固定 β=0.25，0–2 复算） | 2,587 | 10,079 | 5,648 |
+| 去掉下一步预测对编码器的监督 | 2,639（+52） | 10,307（+228） | 5,337（−311） |
+| 去掉质量、摩擦辅助监督 | 2,415（−171） | 9,558（−522） | 4,769（−879） |
+
+- 交付物：`/root/mjbexp-sr-rma-ablation-results/reports/sr_rma/sr_fixed_ablation_table.md` + `sr_fixed_ablation_report.json` + `fixed_ablation_eval_manifest.jsonl`；代码已推 GitHub 分支 sr-fixed-ablation（tag sr-rma-fixed-ablation-v1=23f9fa9）。
+- 读数：nodyn 三任务配对差 +52/+228/−311（种子方向 1/3、2/3、1/3 为正，CI 全含 0）≈ 去掉 dyn 监督无一致方向影响；noprobe −171/−522/−879（hopper 与 walker2d 均 0/3 为正）→ 质量摩擦辅助监督呈一致正向贡献的信号。walker2d noprobe 种子差 −1,429/−944/−262 全负。
+- 报告自动判定：**建议补跑种子 3、4**（所有配对差 95% 区间含 0 且方向不一致）。本日志为跑后文档提交，正式回执仍锚定 tag 23f9fa9。
