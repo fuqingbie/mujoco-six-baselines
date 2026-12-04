@@ -33,6 +33,15 @@ ABLATION_TAG = "sr-rma-fixed-ablation-v1"
 ABLATION_RECIPE = "configs/sr_rma/fixed_ablation_v1.json"
 ABLATION_MODES = {"sr_full_nodyn": "betamin", "sr_full_noprobe": "betamin"}
 ABLATION_TRAIN_SEEDS = (0, 1, 2)
+RMA_PLUS_PROTOCOL = RMA_PLUS_ALGO = "sr_rma_plus"
+RMA_PLUS_TAG = "sr-rma-plus-v1"
+RMA_PLUS_RECIPE = "configs/sr_rma/rma_plus_v1.json"
+RMA_PLUS_MODES = {RMA_PLUS_ALGO: "beta1"}
+RMA_PLUS_SUPPLEMENTARY = {RMA_PLUS_ALGO: "betamin"}
+RMA_PLUS_TRAIN_SEEDS = (0, 1, 2)
+_RMA_PLUS_BASELINE = dict(protocol=FIXED_PROTOCOL, tag=FIXED_TAG, recipe=FIXED_RECIPE,
+                          commit="c7acfe454b2bd2ac66e47378769bb9a705685ad1",
+                          sr_full_config_hash="9a7f0af0165ce1c9d07eedb8895f25762defbfee6333ac6b4246dd66fc6e8756")
 RECIPE_SPECS = {
     FIXED_PROTOCOL: dict(tag=FIXED_TAG, recipe=FIXED_RECIPE, modes=FIXED_MODES,
                          seeds=list(C.TRAIN_SEEDS), freeze="fixed_freeze.json",
@@ -40,8 +49,11 @@ RECIPE_SPECS = {
     ABLATION_PROTOCOL: dict(tag=ABLATION_TAG, recipe=ABLATION_RECIPE, modes=ABLATION_MODES,
                             seeds=list(ABLATION_TRAIN_SEEDS), freeze="ablation_freeze.json",
                             manifest="fixed_ablation_eval_manifest"),
+    RMA_PLUS_PROTOCOL: dict(tag=RMA_PLUS_TAG, recipe=RMA_PLUS_RECIPE, modes=RMA_PLUS_MODES,
+                            seeds=list(RMA_PLUS_TRAIN_SEEDS), freeze="rma_plus_freeze.json",
+                            manifest="rma_plus_eval_manifest", fixed_beta=1.0),
 }
-FINAL_PROTOCOLS = ("sr_final", FIXED_PROTOCOL, ABLATION_PROTOCOL)
+FINAL_PROTOCOLS = ("sr_final", *RECIPE_SPECS)
 PROTOCOLS = ("sr_smoke", "sr_dev", *FINAL_PROTOCOLS)
 TUNABLES = {
     "rma_tuned": {"batch_size", "adapter_lr", "history_length"},
@@ -53,6 +65,7 @@ TUNABLES = {
                       "gate_train_probability", "detach_pred_grad"},
     "sr_full_noprobe": {"beta_min", "lambda_probe", "p_beta_one", "history_length",
                         "gate_train_probability"},
+    RMA_PLUS_ALGO: {"beta_min", "lambda_probe", "p_beta_one", "gate_train_probability", "detach_pred_grad"},
 }
 
 
@@ -88,18 +101,42 @@ def git_rev(rev):
     ).strip()
 
 
-def _recipe_overrides(args, commit):
-    """Read and validate the committed recipe of a frozen fixed-beta protocol."""
-    spec = RECIPE_SPECS[args.protocol]
-    recipe = json.loads(subprocess.check_output(
-        ["git", "show", f"{commit}:{spec['recipe']}"], cwd=C.EXP_ROOT, text=True,
+def _committed_recipe(commit, path):
+    return json.loads(subprocess.check_output(
+        ["git", "show", f"{commit}:{path}"], cwd=C.EXP_ROOT, text=True,
     ))
+
+
+def _validate_rma_plus_recipe(recipe, commit):
+    fixed = _committed_recipe(commit, FIXED_RECIPE)
+    baseline = fixed.get("selected", {}).get("sr_full")
+    if not isinstance(baseline, dict):
+        raise ValueError("RMA+ requires the committed Full baseline recipe")
+    baseline_cfg = configuration("sr_full", baseline)
+    selected = recipe["selected"][RMA_PLUS_ALGO]
+    changed = dict(detach_pred_grad=True, lambda_probe=0.0)
+    if (recipe.get("baseline") != _RMA_PLUS_BASELINE
+            or isinstance(recipe.get("fixed_beta"), bool)
+            or recipe.get("train_beta_min") != .25
+            or recipe.get("supplementary_evaluation_modes") != RMA_PLUS_SUPPLEMENTARY
+            or config_digest(baseline_cfg) != _RMA_PLUS_BASELINE["sr_full_config_hash"]
+            or selected.get("detach_pred_grad") is not True
+            or isinstance(selected.get("lambda_probe"), bool)
+            or selected != dict(baseline, **changed)
+            or configuration(RMA_PLUS_ALGO, selected) != dict(baseline_cfg, **changed)):
+        raise ValueError("RMA+ must match frozen Full with only the two encoder-supervision changes")
+
+
+def _recipe_overrides(args, commit):
+    """Read and validate the committed recipe of a frozen protocol."""
+    spec = RECIPE_SPECS[args.protocol]
+    recipe = _committed_recipe(commit, spec["recipe"])
     selected = recipe.get("selected", {})
     if (recipe.get("protocol") != args.protocol or not isinstance(selected, dict)
             or set(selected) != set(spec["modes"])
             or recipe.get("train_seeds") != spec["seeds"]
             or recipe.get("evaluation_modes") != spec["modes"]
-            or recipe.get("fixed_beta") != 0.25
+            or recipe.get("fixed_beta") != spec.get("fixed_beta", 0.25)
             or any(not isinstance(item, dict) for item in selected.values())):
         raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
     if any(selected[algo].get("beta_min") != recipe["fixed_beta"]
@@ -109,6 +146,8 @@ def _recipe_overrides(args, commit):
             selected["sr_full_nodyn"].get("detach_pred_grad") is not True
             or selected["sr_full_noprobe"].get("lambda_probe") != 0):
         raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
+    if args.protocol == RMA_PLUS_PROTOCOL:
+        _validate_rma_plus_recipe(recipe, commit)
     if args.algo not in spec["modes"]:
         raise ValueError(f"{args.protocol} supports only {' and '.join(spec['modes'])}")
     overrides = selected[args.algo]
@@ -127,7 +166,8 @@ def configuration(algo, overrides, budget=None):
             cfg["phase2_steps"] = budget - cfg["phase1_steps"]
         cfg["budget"] = cfg["phase1_steps"] + cfg["phase2_steps"]
     else:
-        cfg = {**CF.SR_RMA_BASE, **CF.SR_RMA_VARIANTS[algo], **overrides}
+        variant = CF.SR_RMA_PLUS if algo == RMA_PLUS_ALGO else CF.SR_RMA_VARIANTS[algo]
+        cfg = {**CF.SR_RMA_BASE, **variant, **overrides}
         if budget is not None:
             cfg["budget"] = budget
     return cfg
@@ -141,7 +181,7 @@ def config_digest(cfg):
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("protocol", choices=PROTOCOLS)
-    p.add_argument("algo", choices=VARIANTS)
+    p.add_argument("algo", choices=(*VARIANTS, RMA_PLUS_ALGO))
     p.add_argument("task", choices=C.TASKS)
     p.add_argument("seed", type=int)
     p.add_argument("--grid", choices=("dev", "test"), required=True)
@@ -159,13 +199,25 @@ def parser():
     return p
 
 
+def _rma_plus_supplementary(args):
+    return (args.protocol == RMA_PLUS_PROTOCOL
+            and args.eval_mode == RMA_PLUS_SUPPLEMENTARY.get(args.algo))
+
+
+def _status_path(args, job_dir):
+    mode = f".{args.eval_mode}" if _rma_plus_supplementary(args) else ""
+    return job_dir / f"status{mode}.json"
+
+
 def _validate(args, overrides, commit):
     final = args.protocol == "sr_final"
     spec = RECIPE_SPECS.get(args.protocol)
     formal = final or spec is not None
     if (args.grid == "test") != formal:
         raise ValueError("sr_final requires test; sr_fixed_final requires test; "
-                         "sr_fixed_ablation requires test; sr_smoke and sr_dev use dev")
+                         "sr_fixed_ablation requires test; sr_rma_plus requires test; sr_smoke and sr_dev use dev")
+    if args.algo == RMA_PLUS_ALGO and args.protocol != RMA_PLUS_PROTOCOL:
+        raise ValueError(f"{RMA_PLUS_ALGO} requires the {RMA_PLUS_PROTOCOL} protocol")
     if args.budget is not None and (args.protocol != "sr_smoke" or args.budget < 2):
         raise ValueError("--budget is only available for smoke and must be at least 2")
     if spec is None and args.eval_mode != "gated" and (not args.eval_only or args.algo not in GATED_VARIANTS):
@@ -179,8 +231,11 @@ def _validate(args, overrides, commit):
         if args.seed not in seeds or args.stop_after is not None:
             raise ValueError("formal requires a held-out train seed and the full budget")
     if spec is not None:
-        if args.algo not in spec["modes"] or args.eval_mode != spec["modes"][args.algo]:
+        primary = args.algo in spec["modes"] and args.eval_mode == spec["modes"][args.algo]
+        if not primary and not (_rma_plus_supplementary(args) and args.eval_only):
             pairs = " and ".join(f"{spec['modes'][algo]} for {algo}" for algo in spec["modes"])
+            if args.protocol == RMA_PLUS_PROTOCOL:
+                pairs += " or betamin with --eval-only"
             raise ValueError(f"{args.protocol} requires {pairs}")
         if args.gate_file is not None:
             raise ValueError(f"{args.protocol} uses only the committed recipe")
@@ -232,9 +287,8 @@ def _save_frame(frame, path):
 
 
 def _manifest_path(root, protocol):
-    formal_names = {"sr_final": "test_eval_manifest", FIXED_PROTOCOL: "fixed_test_eval_manifest",
-                    ABLATION_PROTOCOL: "fixed_ablation_eval_manifest"}
-    name = formal_names.get(protocol, protocol)
+    spec = RECIPE_SPECS.get(protocol)
+    name = spec["manifest"] if spec else ("test_eval_manifest" if protocol == "sr_final" else protocol)
     return root / "reports" / "sr_rma" / f"{name}.jsonl"
 
 
@@ -331,7 +385,7 @@ def run(args):
         try:
             return _run_locked(args, overrides, commit, cfg, sha, root, job_dir)
         except Exception:
-            status_path = job_dir / "status.json"
+            status_path = _status_path(args, job_dir)
             if status_path.exists():
                 state = read_json(status_path)["state"]
                 if state == "TRAINING":
@@ -370,7 +424,7 @@ def _run_locked(args, overrides, commit, cfg, sha, root, job_dir):
         if args.eval_only:
             raise FileNotFoundError(f"training config missing in {job_dir}")
         atomic_json(config_path, dict(cfg, config_hash=sha, overrides=overrides))
-    status_path = job_dir / "status.json"
+    status_path = _status_path(args, job_dir)
     counter_path = job_dir / "counters.json"
 
     train_metrics_path = job_dir / "train_metrics.json"
