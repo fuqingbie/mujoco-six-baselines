@@ -39,9 +39,15 @@ RMA_PLUS_RECIPE = "configs/sr_rma/rma_plus_v1.json"
 RMA_PLUS_MODES = {RMA_PLUS_ALGO: "beta1"}
 RMA_PLUS_SUPPLEMENTARY = {RMA_PLUS_ALGO: "betamin"}
 RMA_PLUS_TRAIN_SEEDS = (0, 1, 2)
-_RMA_PLUS_BASELINE = dict(protocol=FIXED_PROTOCOL, tag=FIXED_TAG, recipe=FIXED_RECIPE,
-                          commit="c7acfe454b2bd2ac66e47378769bb9a705685ad1",
-                          sr_full_config_hash="9a7f0af0165ce1c9d07eedb8895f25762defbfee6333ac6b4246dd66fc6e8756")
+NO_BETA_PROTOCOL = "sr_no_beta"
+NO_BETA_ALGO = "sr_full_nobeta"
+NO_BETA_TAG = "sr-rma-no-beta-v1"
+NO_BETA_RECIPE = "configs/sr_rma/no_beta_v1.json"
+NO_BETA_MODES = {NO_BETA_ALGO: "beta1"}
+NO_BETA_TRAIN_SEEDS = C.TRAIN_SEEDS
+_FROZEN_FULL_BASELINE = dict(protocol=FIXED_PROTOCOL, tag=FIXED_TAG, recipe=FIXED_RECIPE,
+                             commit="c7acfe454b2bd2ac66e47378769bb9a705685ad1",
+                             sr_full_config_hash="9a7f0af0165ce1c9d07eedb8895f25762defbfee6333ac6b4246dd66fc6e8756")
 RECIPE_SPECS = {
     FIXED_PROTOCOL: dict(tag=FIXED_TAG, recipe=FIXED_RECIPE, modes=FIXED_MODES,
                          seeds=list(C.TRAIN_SEEDS), freeze="fixed_freeze.json",
@@ -52,6 +58,9 @@ RECIPE_SPECS = {
     RMA_PLUS_PROTOCOL: dict(tag=RMA_PLUS_TAG, recipe=RMA_PLUS_RECIPE, modes=RMA_PLUS_MODES,
                             seeds=list(RMA_PLUS_TRAIN_SEEDS), freeze="rma_plus_freeze.json",
                             manifest="rma_plus_eval_manifest", fixed_beta=1.0),
+    NO_BETA_PROTOCOL: dict(tag=NO_BETA_TAG, recipe=NO_BETA_RECIPE, modes=NO_BETA_MODES,
+                           seeds=list(NO_BETA_TRAIN_SEEDS), freeze="no_beta_freeze.json",
+                           manifest="no_beta_eval_manifest", fixed_beta=1.0),
 }
 FINAL_PROTOCOLS = ("sr_final", *RECIPE_SPECS)
 PROTOCOLS = ("sr_smoke", "sr_dev", *FINAL_PROTOCOLS)
@@ -66,6 +75,7 @@ TUNABLES = {
     "sr_full_noprobe": {"beta_min", "lambda_probe", "p_beta_one", "history_length",
                         "gate_train_probability"},
     RMA_PLUS_ALGO: {"beta_min", "lambda_probe", "p_beta_one", "gate_train_probability", "detach_pred_grad"},
+    NO_BETA_ALGO: {"beta_min", "lambda_probe", "p_beta_one", "gate_train_probability", "risk"},
 }
 
 
@@ -107,24 +117,39 @@ def _committed_recipe(commit, path):
     ))
 
 
-def _validate_rma_plus_recipe(recipe, commit):
+def _frozen_full(commit):
     fixed = _committed_recipe(commit, FIXED_RECIPE)
     baseline = fixed.get("selected", {}).get("sr_full")
     if not isinstance(baseline, dict):
-        raise ValueError("RMA+ requires the committed Full baseline recipe")
+        raise ValueError("this comparison requires the committed Full baseline recipe")
     baseline_cfg = configuration("sr_full", baseline)
+    if config_digest(baseline_cfg) != _FROZEN_FULL_BASELINE["sr_full_config_hash"]:
+        raise ValueError("the committed Full baseline differs from its frozen configuration")
+    return baseline, baseline_cfg
+
+
+def _validate_rma_plus_recipe(recipe, commit):
+    baseline, baseline_cfg = _frozen_full(commit)
     selected = recipe["selected"][RMA_PLUS_ALGO]
     changed = dict(detach_pred_grad=True, lambda_probe=0.0)
-    if (recipe.get("baseline") != _RMA_PLUS_BASELINE
+    if (recipe.get("baseline") != _FROZEN_FULL_BASELINE
             or isinstance(recipe.get("fixed_beta"), bool)
             or recipe.get("train_beta_min") != .25
             or recipe.get("supplementary_evaluation_modes") != RMA_PLUS_SUPPLEMENTARY
-            or config_digest(baseline_cfg) != _RMA_PLUS_BASELINE["sr_full_config_hash"]
             or selected.get("detach_pred_grad") is not True
             or isinstance(selected.get("lambda_probe"), bool)
             or selected != dict(baseline, **changed)
             or configuration(RMA_PLUS_ALGO, selected) != dict(baseline_cfg, **changed)):
         raise ValueError("RMA+ must match frozen Full with only the two encoder-supervision changes")
+
+
+def _validate_no_beta_overrides(overrides, commit):
+    baseline, baseline_cfg = _frozen_full(commit)
+    changed = dict(risk="none", gate_train_probability=0.0)
+    if (overrides != dict(baseline, **changed)
+            or isinstance(overrides.get("gate_train_probability"), bool)
+            or configuration(NO_BETA_ALGO, overrides) != dict(baseline_cfg, **changed)):
+        raise ValueError("no-beta must match frozen Full with only risk and gate_train_probability changed")
 
 
 def _recipe_overrides(args, commit):
@@ -148,6 +173,12 @@ def _recipe_overrides(args, commit):
         raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
     if args.protocol == RMA_PLUS_PROTOCOL:
         _validate_rma_plus_recipe(recipe, commit)
+    if args.protocol == NO_BETA_PROTOCOL:
+        if (recipe.get("baseline") != _FROZEN_FULL_BASELINE
+                or isinstance(recipe.get("fixed_beta"), bool)
+                or recipe.get("train_beta_min") != 0.25):
+            raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
+        _validate_no_beta_overrides(selected[NO_BETA_ALGO], commit)
     if args.algo not in spec["modes"]:
         raise ValueError(f"{args.protocol} supports only {' and '.join(spec['modes'])}")
     overrides = selected[args.algo]
@@ -166,7 +197,12 @@ def configuration(algo, overrides, budget=None):
             cfg["phase2_steps"] = budget - cfg["phase1_steps"]
         cfg["budget"] = cfg["phase1_steps"] + cfg["phase2_steps"]
     else:
-        variant = CF.SR_RMA_PLUS if algo == RMA_PLUS_ALGO else CF.SR_RMA_VARIANTS[algo]
+        if algo == RMA_PLUS_ALGO:
+            variant = CF.SR_RMA_PLUS
+        elif algo == NO_BETA_ALGO:
+            variant = CF.SR_FULL_NO_BETA
+        else:
+            variant = CF.SR_RMA_VARIANTS[algo]
         cfg = {**CF.SR_RMA_BASE, **variant, **overrides}
         if budget is not None:
             cfg["budget"] = budget
@@ -181,7 +217,7 @@ def config_digest(cfg):
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("protocol", choices=PROTOCOLS)
-    p.add_argument("algo", choices=(*VARIANTS, RMA_PLUS_ALGO))
+    p.add_argument("algo", choices=(*VARIANTS, RMA_PLUS_ALGO, NO_BETA_ALGO))
     p.add_argument("task", choices=C.TASKS)
     p.add_argument("seed", type=int)
     p.add_argument("--grid", choices=("dev", "test"), required=True)
@@ -215,9 +251,15 @@ def _validate(args, overrides, commit):
     formal = final or spec is not None
     if (args.grid == "test") != formal:
         raise ValueError("sr_final requires test; sr_fixed_final requires test; "
-                         "sr_fixed_ablation requires test; sr_rma_plus requires test; sr_smoke and sr_dev use dev")
+                         "sr_fixed_ablation requires test; sr_rma_plus requires test; sr_no_beta requires test; "
+                         "sr_smoke and sr_dev use dev")
     if args.algo == RMA_PLUS_ALGO and args.protocol != RMA_PLUS_PROTOCOL:
         raise ValueError(f"{RMA_PLUS_ALGO} requires the {RMA_PLUS_PROTOCOL} protocol")
+    if args.algo == NO_BETA_ALGO and args.protocol != NO_BETA_PROTOCOL:
+        if (args.protocol != "sr_smoke" or not args.train_only or args.stop_after is None
+                or args.budget is not None):
+            raise ValueError(f"{NO_BETA_ALGO} requires {NO_BETA_PROTOCOL} or sr_smoke with --train-only and --stop-after")
+        _validate_no_beta_overrides(overrides, commit)
     if args.budget is not None and (args.protocol != "sr_smoke" or args.budget < 2):
         raise ValueError("--budget is only available for smoke and must be at least 2")
     if spec is None and args.eval_mode != "gated" and (not args.eval_only or args.algo not in GATED_VARIANTS):

@@ -114,6 +114,10 @@ SR_RMA_VARIANTS = {
 # Keep this variant outside the legacy DEV sweep and its formal receipt.
 SR_RMA_PLUS = dict(SR_RMA_VARIANTS["sr_full"], detach_pred_grad=True, lambda_probe=0.0)
 
+# Keep the Full architecture and encoder losses. Risk="none" makes all
+# replay and evaluation beta values 1, with no episode beta draw.
+SR_FULL_NO_BETA = dict(SR_RMA_VARIANTS["sr_full"], risk="none", gate_train_probability=0.0)
+
 RMA_TUNED = dict(RMA, batch_size=256, obs_norm=True)
 
 # paper budgets per task for the model-based pair

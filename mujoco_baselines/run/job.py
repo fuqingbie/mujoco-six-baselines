@@ -126,7 +126,7 @@ def _newest_ckpt(job_dir: str) -> str:
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] in ("sr_smoke", "sr_dev", "sr_final",
-                                             "sr_fixed_final", "sr_fixed_ablation", "sr_rma_plus"):
+                                             "sr_fixed_final", "sr_fixed_ablation", "sr_rma_plus", "sr_no_beta"):
         from .sr import main as sr_main
 
         sys.exit(sr_main(sys.argv[1:]))
