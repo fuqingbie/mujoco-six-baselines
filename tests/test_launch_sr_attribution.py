@@ -238,3 +238,28 @@ def test_a_live_stage_outside_the_plan_is_refused(tmp_path, monkeypatch):
             L.schedule(args, jobs)
     finally:
         sleeper.kill()
+
+
+def test_a_more_urgent_group_parks_a_lower_priority_training_job(tmp_path, monkeypatch):
+    args = launcher(tmp_path, max_cpu=1, priorities="P0,device")
+    plan = L.formal_plan(args)
+    urgent, background = plan[0], next(job for job in plan if job.priority == "device")
+    folder = background.directory(tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "config.json").write_text(json.dumps({"device": "cpu"}))
+    sleeper = subprocess.Popen(  # the background job, already training
+        [sys.executable, "-c", "import time; time.sleep(12)", "mujoco_baselines.run.job"])
+    try:
+        (tmp_path / "launcher-pids.json").write_text(json.dumps(
+            {"stages": {f"{background.key}.train": sleeper.pid}}))
+        calls = []
+        execute, spawn = fake_tools(set(), calls)
+        monkeypatch.setattr(L, "execute", execute)
+        monkeypatch.setattr(L, "spawn", spawn)
+        assert L.schedule(args, [urgent, background]) == 1  # the sleeper leaves no receipt
+    finally:
+        sleeper.kill()
+    assert [(call[0], call[3]) for call in calls if call[3] == "train"] == [(urgent.algo, "train")]
+    states = [json.loads(line)["state"] for line in
+              (tmp_path / "launcher-state.jsonl").read_text().splitlines()]
+    assert "PARKED" in states and states.count("RESUMED") >= 1

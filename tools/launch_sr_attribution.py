@@ -636,13 +636,19 @@ def active_count(running):
                or unit["stage"].state == "active")
 
 
+def group_rank(unit):
+    """0 for evaluations, otherwise the dispatch position of the job's group."""
+    return 0 if unit["kind"] != "train" else GROUP_INDEX.get(unit["job"].priority, len(GROUPS))
+
+
 def schedule(args, jobs):
     pending, running, failures = [], {}, []
     counter = itertools.count()
     root = args.output_root
     for job in jobs:
         for unit in initial_units(job, root):
-            heapq.heappush(pending, (rank(unit, next(counter)), next(counter), unit))
+            unit["order"] = next(counter)
+            pending.append(unit)
     started, finished, rotated = time.monotonic(), 0, time.monotonic()
     with ThreadPoolExecutor(max_workers=1024) as pool:
         # Stages started by an earlier scheduler of this output root keep running
@@ -659,24 +665,18 @@ def schedule(args, jobs):
                 continue  # finishing right now, or stopped before it created its folder
             modes = [mode for mode in job.modes if not evaluated(job, root, mode)]
             unit = adopt(unit_for(job, kind, modes), pid, root)
+            unit["order"] = next(counter)
             running[pool.submit(watch_unit, args, unit)] = unit
             adopted.add(key)
-        pending = [item for item in pending if item[2]["job"].key not in adopted]
+        pending = [unit for unit in pending if unit["job"].key not in adopted]
         print(f"{len(jobs)} job(s); {len(pending)} stage(s) to run; {len(running)} running "
               "stage(s) adopted from an earlier scheduler", flush=True)
         while pending or running:
             max_cpu, slots, share = control(args)
-            # Parked jobs take turns with running ones so that a group larger than
-            # the CPU limit progresses evenly.
             parked = [unit for unit in running.values() if unit.get("stage") is not None
                       and unit["stage"].state == "parked"]
-            for unit in sorted(parked, key=lambda item: item["stage"].served()):
-                if active_count(running) >= max_cpu:
-                    break
-                unit["stage"].resume()  # free capacity goes to parked jobs before new ones
-                note(args, dict(job=unit["job"].key, kind="train", state="RESUMED"))
-                print(f"RESUME {unit['job'].key} (capacity became free) {stamp()}", flush=True)
             if parked and time.monotonic() - rotated >= args.slice_minutes * 60:
+                # Parked jobs of a group take turns with the running ones of the same group.
                 for unit in sorted(parked, key=lambda item: item["stage"].served()):
                     donors = [other for other in running.values() if other.get("stage") is not None
                               and other["stage"].state == "active"
@@ -690,49 +690,66 @@ def schedule(args, jobs):
                         print(f"ROTATE resume {unit['job'].key}, park {donor['job'].key} {stamp()}",
                               flush=True)
                 rotated = time.monotonic()
-                record_pids(args, running)
             active = active_count(running)
             gpu_used = collections.Counter(unit["device"] for unit in running.values()
                                           if unit["device"] != "cpu")
-            blocked = []
-            while pending:
-                priority, order, unit = pending[0]
-                device = unit["device"]
-                evaluation = unit["kind"] == "eval"
+            # Pending and parked stages compete for capacity in one order: evaluations
+            # first, then training by group, longest task first, seeds and arms interleaved.
+            candidates = [(rank(unit, unit["order"]), unit["order"], False, unit) for unit in pending]
+            candidates += [(rank(unit, unit["order"]), unit["order"], True, unit) for unit in parked]
+            heapq.heapify(candidates)
+            placed, evaluation_waiting = set(), False  # unplaced candidates simply stay pending
+            while candidates:
+                _, _, is_parked, unit = heapq.heappop(candidates)
+                job, kind = unit["job"], unit["kind"]
+                evaluation = kind == "eval"
+                if is_parked and unit["stage"].state != "parked":
+                    continue  # resumed by the rotation above in this very tick
+                device = "cpu" if is_parked else unit["device"]
                 if device != "cpu":  # CUDA job: needs a slot on one of the configured GPUs
                     free = [name for name, count in slots.items() if gpu_used[name] < count]
                     if not free:
-                        heapq.heappop(pending)
-                        blocked.append((priority, order, unit))
                         continue
                     device = min(free, key=lambda name: gpu_used[name])
                 elif active >= max_cpu:
                     trains = [other for other in running.values() if other.get("stage") is not None
                               and other["stage"].state == "active"]
+                    lower = [other for other in trains if group_rank(other) > group_rank(unit)]
                     if evaluation and trains:  # a finished job is scored before a new one starts
                         max(trains, key=lambda item: item["stage"].served())["stage"].park()
-                        active -= 1
-                    elif (not evaluation and share and len(parked) < share and device == "cpu"
-                          and not any(u["kind"] == "eval" for _, _, u in pending)):
-                        heapq.heappop(pending)  # over the limit: start it parked
-                        unit = dict(unit, park_first=True)
+                    elif lower:  # a more urgent group takes the slot; the other job is parked
+                        donor = max(lower, key=lambda item: (group_rank(item), item["stage"].served()))
+                        donor["stage"].park()
+                        note(args, dict(job=donor["job"].key, kind="train", state="PARKED",
+                                        for_job=job.key))
+                        print(f"PREEMPT park {donor['job'].key} for {job.key} {stamp()}", flush=True)
+                    elif (share and len(parked) < share and device == "cpu" and not evaluation
+                          and not is_parked and not evaluation_waiting):
+                        unit = dict(unit, park_first=True)  # over the limit: start it parked
                         running[pool.submit(run_unit, args, unit)] = unit
                         parked.append(unit)
-                        print(f"PARK-START {unit['job'].key} (over the limit of {max_cpu}) {stamp()}",
+                        print(f"PARK-START {job.key} (over the limit of {max_cpu}) {stamp()}",
                               flush=True)
+                        placed.add(unit["order"])
                         continue
                     else:
-                        break
-                heapq.heappop(pending)
-                unit = dict(unit, device=device)
-                running[pool.submit(run_unit, args, unit)] = unit
+                        evaluation_waiting = evaluation_waiting or evaluation
+                        continue
+                    active -= 1
+                if is_parked:
+                    unit["stage"].resume()
+                    note(args, dict(job=job.key, kind="train", state="RESUMED"))
+                    print(f"RESUME {job.key} {stamp()}", flush=True)
+                else:
+                    unit = dict(unit, device=device)
+                    running[pool.submit(run_unit, args, unit)] = unit
+                    print(f"START {job.key} {kind} {device} ({active + 1} running, limit {max_cpu}, "
+                          f"{len(parked)} parked) {stamp()}", flush=True)
+                placed.add(unit["order"])
                 active += 1
                 if device != "cpu":
                     gpu_used[device] += 1
-                print(f"START {unit['job'].key} {unit['kind']} {device} ({active} running, "
-                      f"limit {max_cpu}, {len(parked)} parked) {stamp()}", flush=True)
-            for item in blocked:
-                heapq.heappush(pending, item)
+            pending = [unit for unit in pending if unit["order"] not in placed]
             record_pids(args, running)
             if not running:  # everything left waits for a GPU slot or a larger limit
                 time.sleep(30)
@@ -753,10 +770,11 @@ def schedule(args, jobs):
                 note(args, dict(job=job.key, kind=unit["kind"], state="DONE", device=unit["device"],
                                 parked_seconds=result.get("parked_time", 0.0)))
                 print(f"DONE {job.key} {unit['kind']} {stamp()}", flush=True)
-                missing = [mode for mode in job.modes if not evaluated(job, args.output_root, mode)]
+                missing = [mode for mode in job.modes if not evaluated(job, root, mode)]
                 if unit["kind"] == "train" and missing:  # its evaluations join the front of the queue
-                    follow_up, order = unit_for(job, "eval", missing), next(counter)
-                    heapq.heappush(pending, (rank(follow_up, order), order, follow_up))
+                    follow_up = unit_for(job, "eval", missing)
+                    follow_up["order"] = next(counter)
+                    pending.append(follow_up)
     hours = (time.monotonic() - started) / 3600
     print(f"{finished} stage(s) done, {len(failures)} failed, {hours:.2f} h", flush=True)
     if failures:
