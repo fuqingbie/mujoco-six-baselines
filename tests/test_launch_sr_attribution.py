@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import time
 from types import SimpleNamespace
 
 import pandas as pd
@@ -19,6 +20,7 @@ class FakeProcess:
         self.code = code
 
     def wait(self):
+        time.sleep(0.4)  # long enough for the scheduler to rotate parked stages
         return self.code
 
 

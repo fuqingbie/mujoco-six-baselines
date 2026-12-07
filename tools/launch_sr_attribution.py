@@ -529,7 +529,16 @@ def note(args, row):
 
 
 def alive(pids):
-    return [pid for pid in pids if pid and pid != os.getpid() and Path(f"/proc/{pid}").exists()]
+    """PIDs that still belong to a stage process (a reused PID of another program does not count)."""
+    living = []
+    for pid in pids:
+        try:
+            if pid and pid != os.getpid() and b"mujoco_baselines.run.job" in Path(
+                    f"/proc/{pid}/cmdline").read_bytes():
+                living.append(pid)
+        except OSError:
+            continue
+    return living
 
 
 def record_pids(args, running):
@@ -540,6 +549,11 @@ def record_pids(args, running):
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(dict(launcher=os.getpid(), stages=rows), indent=1) + "\n")
     tmp.replace(path)
+
+
+def active_count(running):
+    return sum(1 for unit in running.values() if unit.get("stage") is None
+               or unit["stage"].state == "active")
 
 
 def schedule(args, jobs):
@@ -562,6 +576,12 @@ def schedule(args, jobs):
             # the CPU limit progresses evenly.
             parked = [unit for unit in running.values() if unit.get("stage") is not None
                       and unit["stage"].state == "parked"]
+            for unit in sorted(parked, key=lambda item: item["stage"].served()):
+                if active_count(running) >= max_cpu:
+                    break
+                unit["stage"].resume()  # free capacity goes to parked jobs before new ones
+                note(args, dict(job=unit["job"].key, kind="train", state="RESUMED"))
+                print(f"RESUME {unit['job'].key} (capacity became free) {stamp()}", flush=True)
             if parked and time.monotonic() - rotated >= args.slice_minutes * 60:
                 for unit in sorted(parked, key=lambda item: item["stage"].served()):
                     donors = [other for other in running.values() if other.get("stage") is not None
@@ -577,8 +597,7 @@ def schedule(args, jobs):
                               flush=True)
                 rotated = time.monotonic()
                 record_pids(args, running)
-            active = sum(1 for unit in running.values() if unit.get("stage") is None
-                         or unit["stage"].state == "active")
+            active = active_count(running)
             gpu_used = collections.Counter(unit["device"] for unit in running.values()
                                           if unit["device"] != "cpu")
             blocked = []
