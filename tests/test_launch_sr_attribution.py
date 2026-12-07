@@ -1,0 +1,132 @@
+"""The attribution launcher: plan, scheduling with receipts, failure isolation and resume."""
+import hashlib
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import launch_sr_attribution as L  # noqa: E402
+
+
+def fake_execute(failures, calls):
+    """Stand-in for a real stage: writes the receipts the scheduler validates."""
+
+    def run(args, cmd, device, name):
+        protocol, algo, task, seed = cmd[4], cmd[5], cmd[6], int(cmd[7])
+        train = "--train-only" in cmd
+        mode = cmd[cmd.index("--eval-mode") + 1] if not train else None
+        calls.append((algo, task, seed, "train" if train else mode, device))
+        if (algo, task, seed, "train" if train else mode) in failures:
+            failures.remove((algo, task, seed, "train" if train else mode))
+            return 1, Path("fake.log")
+        directory = args.output_root / "runs" / protocol / algo / task / f"seed{seed}"
+        (directory / "ckpt").mkdir(parents=True, exist_ok=True)
+        if train:
+            (directory / "ckpt" / "final.pt").write_bytes(b"checkpoint")
+            digest = hashlib.sha256(b"checkpoint").hexdigest()
+            (directory / "config.json").write_text(json.dumps({"device": device}))
+            (directory / "counters.json").write_text(json.dumps({"real_transitions": L.BUDGET}))
+            (directory / "trained.json").write_text(json.dumps(dict(
+                protocol=protocol, algo=algo, task=task, train_seed=seed, commit=args.commit,
+                real_transitions=L.BUDGET, checkpoint_sha256=digest)))
+        else:
+            pd.DataFrame({"return": [1.0] * L.EPISODES[task]}).to_parquet(
+                directory / f"episodes.{mode}.parquet", index=False)
+            trained = json.loads((directory / "trained.json").read_text())
+            (directory / f"evaluation.{mode}.json").write_text(json.dumps(dict(
+                protocol=protocol, algo=algo, task=task, train_seed=seed, commit=args.commit,
+                real_transitions=L.BUDGET, checkpoint_sha256=trained["checkpoint_sha256"],
+                eval_mode=mode, eval_grid="test", state="DONE", device="cpu",
+                n_eval_episodes=L.EPISODES[task])))
+        return 0, Path("fake.log")
+
+    return run
+
+
+def launcher(tmp_path, **extra):
+    args = SimpleNamespace(
+        python=Path(sys.executable), output_root=tmp_path, commit="f" * 40, max_cpu=3,
+        slots={}, later_device="cpu", priorities="P0", selection_file=None, run=True)
+    for key, value in extra.items():
+        setattr(args, key, value)
+    return args
+
+
+def test_p0_plan_has_45_jobs_and_60_evaluations(tmp_path):
+    args = launcher(tmp_path)
+    jobs = L.formal_plan(args)
+    assert len(jobs) == 45 and {job.algo for job in jobs} == {
+        "attr_nopert", "attr_plain_pert", "attr_plain"}
+    assert all(job.device == "cpu" and job.priority == "P0" for job in jobs)
+    modes = {job.algo: job.modes for job in jobs}
+    assert modes == {"attr_nopert": ("betamin", "beta1"), "attr_plain_pert": ("beta1",),
+                     "attr_plain": ("beta1",)}
+    assert sum(len(job.modes) for job in jobs) == 60
+    assert all(job.algo != "rma_fixed" for job in L.formal_plan(launcher(tmp_path, priorities=None)))
+    with pytest.raises(ValueError, match="selection-file"):  # asking for it explicitly is an error
+        L.formal_plan(launcher(tmp_path, priorities="P0,rma", selection_file=None))
+    later = L.formal_plan(launcher(tmp_path, priorities="P1,seeds", later_device="cuda"))
+    assert {job.device for job in later} == {"cuda"} and len(later) == 48
+    fixed = L.formal_plan(launcher(tmp_path, priorities="rma", selection_file=tmp_path / "s.json"))
+    assert len(fixed) == 45 and all(job.selection == tmp_path / "s.json" for job in fixed)
+
+
+def test_scheduler_trains_then_evaluates_and_isolates_a_failure(tmp_path, monkeypatch, capsys):
+    args = launcher(tmp_path, max_cpu=2)
+    jobs = L.formal_plan(args)[:5]
+    failed = jobs[1]
+    failing = (failed.algo, failed.task, failed.seed, "train")
+    calls = []
+    monkeypatch.setattr(L, "execute", fake_execute({failing}, calls))
+    assert L.schedule(args, jobs) == 1
+    assert not (failed.directory(tmp_path) / "trained.json").exists()
+    for job in jobs[:1] + jobs[2:]:
+        assert L.trained(job, tmp_path) and all(L.evaluated(job, tmp_path, m) for m in job.modes)
+    assert (tmp_path / "launcher-failures.jsonl").read_text().count(failed.key) == 1
+    # a restart with the same code and root completes only what is missing
+    calls.clear()
+    assert L.schedule(args, jobs) == 0
+    assert sorted(calls) == sorted(
+        [(failed.algo, failed.task, failed.seed, "train", "cpu"),
+         (failed.algo, failed.task, failed.seed, "betamin", "cpu"),
+         (failed.algo, failed.task, failed.seed, "beta1", "cpu")])
+
+
+def test_trained_but_unscored_job_only_needs_its_evaluations(tmp_path, monkeypatch):
+    args = launcher(tmp_path)
+    jobs = L.formal_plan(args)[:3]
+    monkeypatch.setattr(L, "execute", fake_execute(set(), []))
+    for job in jobs:
+        L.run_unit(args, L.unit_for(job, "train"))
+        L.run_unit(args, L.unit_for(job, "eval", job.modes))
+    (jobs[0].directory(tmp_path) / "evaluation.beta1.json").unlink()
+    units = [L.initial_units(job, tmp_path) for job in jobs]
+    assert [u["kind"] for u in units[0]] == ["eval"] and units[0][0]["modes"] == ["beta1"]
+    assert units[1] == [] and units[2] == []
+
+
+def test_arm_must_keep_one_training_device(tmp_path):
+    args = launcher(tmp_path)
+    job = L.formal_plan(args)[0]
+    folder = job.directory(tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "config.json").write_text(json.dumps({"device": "cuda"}))
+    other = L.Job(job.protocol, job.algo, job.task, 1, job.modes, device="cpu")
+    assert L.device_conflict(args, other)
+    assert L.run_unit(args, L.unit_for(other, "train"))["ok"] is False
+    assert L.device_conflict(args, L.Job(job.protocol, job.algo, "hopper", 2, (), device="cuda")) is None
+
+
+def test_pilot_estimators_and_slot_parsing():
+    per_task = {"hopper": 20.0, "halfcheetah": 20.0, "walker2d": 20.0}
+    assert L.estimate_batch(per_task, 15) == pytest.approx(3 * L.BUDGET / 20.0 / 3600)  # 3 rounds of 15
+    assert L.estimate_batch(per_task, 45) == pytest.approx(L.BUDGET / 20.0 / 3600)
+    assert L.parse_slots("0=4,1=4") == {"0": 4, "1": 4}
+    assert L.parse_slots("20") == {"cpu": 20}
+    for bad in ("a=1", "0=0", "0=4,0=1", "0=4,x=2"):
+        with pytest.raises(Exception):
+            L.parse_slots(bad)
