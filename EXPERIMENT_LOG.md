@@ -149,3 +149,36 @@ python -m mujoco_baselines.phase_a.rmbpo_eval <mbpo|rmbpo> <task>
 - 交付物：`/root/mjbexp-sr-rma-ablation-results/reports/sr_rma/sr_fixed_ablation_table.md` + `sr_fixed_ablation_report.json` + `fixed_ablation_eval_manifest.jsonl`；代码已推 GitHub 分支 sr-fixed-ablation（tag sr-rma-fixed-ablation-v1=23f9fa9）。
 - 读数：nodyn 三任务配对差 +52/+228/−311（种子方向 1/3、2/3、1/3 为正，CI 全含 0）≈ 去掉 dyn 监督无一致方向影响；noprobe −171/−522/−879（hopper 与 walker2d 均 0/3 为正）→ 质量摩擦辅助监督呈一致正向贡献的信号。walker2d noprobe 种子差 −1,429/−944/−262 全负。
 - 报告自动判定：**建议补跑种子 3、4**（所有配对差 95% 区间含 0 且方向不一致）。本日志为跑后文档提交，正式回执仍锚定 tag 23f9fa9。
+
+## 13. 增益归因轮：稳定复现与阶段 A（2026-12-07，北京时间）
+
+任务：`/root/code/1117动力学/markdown文件-opus/02_Coding_Agent执行任务_增益归因与论文补充实验.md`（诊断见同目录 01）。用户指示："先进行稳定的复现，速度拉到最大"。自 `a414a5b4`（tag `sr-rma-no-beta-v1`）开独立克隆 `/root/sr-attribution/code`（分支 `sr-attribution`）。
+
+**现场约束**：no-beta 正式批次运行期间只用 CPU；新作业单线程、nice 10；17 个处于 SIGSTOP 的六基线进程不恢复、不终止；既有结果目录只读。
+
+**稳定复现（冻结前）**
+- 基线回归 77/77（`a414a5b4`）。
+- Full 位级不变：同配置同种子 CPU 3,000 步，冻结参考检出 `c7acfe45` 与新代码的 `ckpt/final.pt`、`train_episodes.jsonl` 字节一致（final.pt SHA-256 `32c3277b3b33…`）。`final.pt` 内嵌配置字典（含提交号和运行期键），跨提交比较时须比较推理状态而非文件字节；旧日志中的前缀 `80ee7d4d…` 因当时的具体过程未留记录，未能对上。
+- 评估路径逐位复现：`tools/analyze_existing_ckpt.py` 对每个检查点先重评存档的前 3 个格点，37 个检查点全部逐位相等；表征干预的首遍正常运行覆盖全网格，同样与存档逐位相等（每个检查点 2,730 / 4,650 / 1,950 回合）。三个外部扰动族的全名义格与存档名义条件逐位相等。
+- 原 RMA 默认路径：加入 `context_norm`、`action_pert` 前后，两阶段检查点字节一致（`tests/test_rma_attribution_switches.py`）。
+
+**代码（冻结提交 `b8808fd`，tag `sr-rma-attribution-v1`、`rma-fixed-v1`、`sr-rma-fixed-ablation-v2`、`sr-rma-plus-v2` 指向同一提交）**
+- `sr_rma.py`：`use_history`（无历史臂 z≡0，编码器与 probe 不更新；门控臂只用 z=0 训练前向头）、`critic_context`（critic 不读特权上下文）、`snapshot_every`（只含推理状态的快照）。三者默认关闭。
+- `rma.py`：`context_norm`（专家编码器、critic、阶段二回归目标统一用 (c−1)/0.1）、`action_pert`（独立 RNG `seed+7919`，执行 clip(a⊙g)，回放与历史记录策略动作）。默认关闭。
+- 协议：`sr_attribution`（9 个臂，每个臂 = 冻结 Full + 一处改动；对比 C1–C9 与判定门写进 `configs/sr_rma/attribution_v1.json`）、`rma_fixed`（候选配置 + DEV 选择回执）、`sr_fixed_ablation_v2` 与 `sr_rma_plus_v2`（种子 3、4）。
+- 冻结前核验：全量回归 138/138；九个臂各 9,000 步烟测（6,200 步停下、断点续训、CPU 评估 160 回合）通过；启动器空跑恰好 45 个训练作业；启动器另用临时标签在一次性克隆里做了真实端到端检查后删除。
+
+**阶段 A（零训练，只读既有检查点）**
+- 37 个检查点（Full 15、nodyn 9、noprobe 9、RMA+ 本机 4）、307 个 (臂, 任务, 种子, 模式) 键，清单 `/root/sr-attribution/analysis/analysis_manifest.jsonl`。RMA+ 另有 5 个检查点不在本机，记为缺口。
+- 同一检查点的三种部署（Full，5 种子，配对 t 检验）：β=0.25 比 β=1 在 hopper +194 [34, 354]、halfcheetah +458 [110, 807]、walker2d +188 [−29, 406]；门控相对固定 β=0.25 为 −60 / −143 / −98，区间均含 0。Holm 校正后 12 个对比无一显著。
+- 表征干预（相对正常评估）：z 置零使回报接近 0；冻结为名义均值 z 为 −429 / −229 / −803；换成所在格自身的 z 为 −110 / +61 / −618；换成最远格的 z 为 −1,049 / −536 / −775。
+- 可解码性（格点二分的岭回归，z → 归一化质量、摩擦）：测试 R² Full 0.73 / 0.59 / 0.50，nodyn 0.69 / 0.55 / 0.29，noprobe 0.39 / 0.29 / 0.18，RMA+ ≈ 0。z 的格间方差占比仅约 1e-4。
+- 既有表重算：RMA+ 的 β=0.25 − β=1 在 halfcheetah 为 −102，配对 t 检验 p=0.19，区间含 0，此前"区间不含 0"的说法不成立；nodyn、noprobe 相对 Full 的对比在 Welch 检验下均不显著。
+- 报告：`/root/sr-attribution/reports/phaseA_report.md`、`phaseA_existing_tables.md`（`tools/phase_a_report.py`）。
+- 更正记录：RMA+ 的主评估规则是 β=1；首轮有 8 个 z 模式和 12 个外部网格键误用了 β=0.25，已从清单删除并按 β=1 重评（`analysis/CORRECTIONS.md`）。
+
+**训练（CPU）**
+- 测速（`tools/launch_sr_attribution.py pilot`，Full 配置，7,000–12,000 步窗口）：20 并发与 34 并发下单作业均为 15–16 步/秒，聚合吞吐随并发线性增加。
+- 修复版 RMA 的 DEV 选择：24 个作业，20 槽启动；为让 4 个排队作业尽早开始，在每个作业写完 20 万步续训检查点后停止，再以 24 槽重启（从检查点续训，放弃进行中的那一回合）。DEV 作业全部在提交 `36e0332` 上运行。
+- 阶段 C（P0）：`attr_nopert`、`attr_plain_pert`、`attr_plain` 共 45 个作业，13:02 自冻结克隆启动，CPU 上限 41 个活跃作业，另有 4 个作业以 SIGSTOP 暂停并每 30 分钟轮换。暂停只影响墙钟时间：不丢步、不续训、不改变数值；每个作业暂停的秒数记在 `results/launcher-state.jsonl`。
+- 启动后实测：`attr_plain`、`attr_plain_pert` 约 30 步/秒/作业，`attr_nopert` 约 14 步/秒/作业。

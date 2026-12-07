@@ -157,8 +157,11 @@ def main(argv=None) -> int:
     active = sum(1 for state in states.values() if state in ("R", "S"))
     parked = sum(1 for state in states.values() if state == "T")
     complete = all(job["trained"] and job["evaluated"] for job in jobs)
-    failures_path = Path(root) / "launcher-failures.jsonl"
-    failures = len(failures_path.read_text().splitlines()) if failures_path.is_file() else 0
+    failures = 0
+    for name in ("launcher-failures.jsonl", "launcher-state.jsonl"):  # formal and DEV schedulers
+        path = Path(root) / name
+        if path.is_file():
+            failures += sum(1 for line in path.read_text().splitlines() if '"state": "FAILED"' in line)
     marker = Path(root) / ".progress-watch"
     previous = int(marker.read_text()) if marker.is_file() else 0
     stalled = [job["folder"].name for job in jobs if job["state"] in ("R", "S") and not job["trained"]
