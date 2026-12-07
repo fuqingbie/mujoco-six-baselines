@@ -162,11 +162,12 @@ python -m mujoco_baselines.phase_a.rmbpo_eval <mbpo|rmbpo> <task>
 - 评估路径逐位复现：`tools/analyze_existing_ckpt.py` 对每个检查点先重评存档的前 3 个格点，37 个检查点全部逐位相等；表征干预的首遍正常运行覆盖全网格，同样与存档逐位相等（每个检查点 2,730 / 4,650 / 1,950 回合）。三个外部扰动族的全名义格与存档名义条件逐位相等。
 - 原 RMA 默认路径：加入 `context_norm`、`action_pert` 前后，两阶段检查点字节一致（`tests/test_rma_attribution_switches.py`）。
 
-**代码（冻结提交 `b8808fd`，tag `sr-rma-attribution-v1`、`rma-fixed-v1`、`sr-rma-fixed-ablation-v2`、`sr-rma-plus-v2` 指向同一提交）**
+**代码（冻结提交 `8010171`，tag `sr-rma-attribution-v1`、`rma-fixed-v1`、`sr-rma-fixed-ablation-v2`、`sr-rma-plus-v2` 指向同一提交）**
 - `sr_rma.py`：`use_history`（无历史臂 z≡0，编码器与 probe 不更新；门控臂只用 z=0 训练前向头）、`critic_context`（critic 不读特权上下文）、`snapshot_every`（只含推理状态的快照）。三者默认关闭。
 - `rma.py`：`context_norm`（专家编码器、critic、阶段二回归目标统一用 (c−1)/0.1）、`action_pert`（独立 RNG `seed+7919`，执行 clip(a⊙g)，回放与历史记录策略动作）。默认关闭。
 - 协议：`sr_attribution`（9 个臂，每个臂 = 冻结 Full + 一处改动；对比 C1–C9 与判定门写进 `configs/sr_rma/attribution_v1.json`）、`rma_fixed`（候选配置 + DEV 选择回执）、`sr_fixed_ablation_v2` 与 `sr_rma_plus_v2`（种子 3、4）。
-- 冻结前核验：全量回归 138/138；九个臂各 9,000 步烟测（6,200 步停下、断点续训、CPU 评估 160 回合）通过；启动器空跑恰好 45 个训练作业；启动器另用临时标签在一次性克隆里做了真实端到端检查后删除。
+- SR-RMA 训练阶段每 50 万步写一份只含推理状态的快照（`--snapshot-every`，运行期键，不进入配置哈希，也不改变训练轨迹），用于学习曲线。
+- 冻结前核验：全量回归 176/176；九个臂各 9,000 步烟测（6,200 步停下、断点续训、CPU 评估 160 回合）通过；启动器空跑恰好 45 个训练作业；启动器另用临时标签在一次性克隆里做了真实端到端检查后删除。
 
 **阶段 A（零训练，只读既有检查点）**
 - 37 个检查点（Full 15、nodyn 9、noprobe 9、RMA+ 本机 4）、307 个 (臂, 任务, 种子, 模式) 键，清单 `/root/sr-attribution/analysis/analysis_manifest.jsonl`。RMA+ 另有 5 个检查点不在本机，记为缺口。
@@ -180,5 +181,8 @@ python -m mujoco_baselines.phase_a.rmbpo_eval <mbpo|rmbpo> <task>
 **训练（CPU）**
 - 测速（`tools/launch_sr_attribution.py pilot`，Full 配置，7,000–12,000 步窗口）：20 并发与 34 并发下单作业均为 15–16 步/秒，聚合吞吐随并发线性增加。
 - 修复版 RMA 的 DEV 选择：24 个作业，20 槽启动；为让 4 个排队作业尽早开始，在每个作业写完 20 万步续训检查点后停止，再以 24 槽重启（从检查点续训，放弃进行中的那一回合）。DEV 作业全部在提交 `36e0332` 上运行。
-- 阶段 C（P0）：`attr_nopert`、`attr_plain_pert`、`attr_plain` 共 45 个作业，13:02 自冻结克隆启动，CPU 上限 41 个活跃作业，另有 4 个作业以 SIGSTOP 暂停并每 30 分钟轮换。暂停只影响墙钟时间：不丢步、不续训、不改变数值；每个作业暂停的秒数记在 `results/launcher-state.jsonl`。
+- 阶段 C（P0）：`attr_nopert`、`attr_plain_pert`、`attr_plain` 共 45 个作业。第一次启动在 13:02（提交 `b8808fd`），为了让所有新臂都留下学习曲线快照，训练约 2.5 小时后主动停止，在同一提交 lineage 上重新冻结并在 15:37 自冻结克隆重新启动；两次提交的训练代码逐文件相同，被中止的那次输出移到 `results-first-launch-b8808fd-aborted`，没有任何检查点封存。
+- 同一调度器里还排着设备对照（6）、P1（30）、P2（45）共 81 个作业，P0 的作业完成一个补一个，不需要人工干预。CPU 上限 41 个活跃作业，另有 4 个作业以 SIGSTOP 暂停并每 30 分钟轮换；优先级更高的组到来时，调度器会暂停低优先级组的作业给它让位。暂停只影响墙钟时间：不丢步、不续训、不改变数值；每次暂停与恢复记在 `results/launcher-state.jsonl`。
+- 调度器可以随时重启：只结束调度器进程，训练进程在独立会话中继续运行，新调度器通过 `launcher-pids.json` 认领它们。启动器本身从主库运行（`--code-root` 指向冻结克隆），因此工具的修订不需要重新冻结。
+- DEV 选择完成后由 `tools/after_dev.sh` 自动衔接：在冻结克隆上运行 `tools/select_rma_fixed.py` 写出选择回执与敏感度门，再带选择回执重启调度器，加入 `rma_fixed`、`rma_fixed_pert` 共 30 个作业。
 - 启动后实测：`attr_plain`、`attr_plain_pert` 约 30 步/秒/作业，`attr_nopert` 约 14 步/秒/作业。
