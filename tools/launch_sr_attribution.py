@@ -570,6 +570,9 @@ def git_state():
 
 
 def parse_slots(value):
+    """A plain integer is a CPU slot count (rma-dev); DEVICE=COUNT layouts are CUDA slots."""
+    if value.strip().isdigit():
+        return {"cpu": int(value)}
     try:
         entries = [tuple(part.strip() for part in item.split("=")) for item in value.split(",")]
         slots = {device: int(count) for device, count in entries}
@@ -617,7 +620,8 @@ def main(argv=None) -> int:
     if args.mode == "pilot":
         return pilot(args) if args.run else print(
             f"pilot levels {args.levels}: {MEASURE_TO} steps each, window {WINDOW_FROM}-{MEASURE_TO}")
-    args.slots = {device: count for layout in args.slots for device, count in layout.items()}
+    args.slots = {device: count for layout in args.slots
+                  for device, count in layout.items() if device != "cpu"}
     jobs = formal_plan(args)
     if not jobs:
         raise ValueError("no job in the plan")
