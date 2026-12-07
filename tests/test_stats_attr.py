@@ -81,7 +81,7 @@ def test_seed_metrics_on_a_small_frame():
     full = metrics["full"]  # two per-seed values
     comparison = S.compare(full, 2 * full, same_checkpoint=False)
     assert comparison["test"] == "welch" and comparison["small_sample"] is True
-    assert S.compare(full, full, same_checkpoint=True)["test"] == "paired"
+    assert S.compare(full, full + 1.0, same_checkpoint=True)["test"] == "paired"
 
 
 def test_invalid_inputs_are_refused():
