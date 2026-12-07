@@ -703,6 +703,20 @@ def schedule(args, jobs):
                               flush=True)
                 rotated = time.monotonic()
             active = active_count(running)
+            # A limit that shrank (launcher-control.json after the quota was shared with
+            # another workload) parks the surplus training jobs; they resume when it grows.
+            while active > max_cpu:
+                spare = [unit for unit in running.values() if unit.get("stage") is not None
+                         and unit["stage"].state == "active" and unit["kind"] == "train"
+                         and unit["device"] == "cpu"]
+                if not spare:
+                    break
+                unit = max(spare, key=lambda item: (group_rank(item), item["stage"].served()))
+                unit["stage"].park()
+                active -= 1
+                note(args, dict(job=unit["job"].key, kind="train", state="PARKED",
+                                reason="cpu limit", limit=max_cpu))
+                print(f"PARK {unit['job'].key} (cpu limit {max_cpu}) {stamp()}", flush=True)
             gpu_used = collections.Counter(unit["device"] for unit in running.values()
                                           if unit["device"] != "cpu")
             # Pending and parked stages compete for capacity in one order: evaluations
@@ -764,9 +778,10 @@ def schedule(args, jobs):
             pending = [unit for unit in pending if unit["order"] not in placed]
             record_pids(args, running)
             if not running:  # everything left waits for a GPU slot or a larger limit
-                time.sleep(30)
+                time.sleep(5)
                 continue
-            done, _ = wait(list(running), timeout=30, return_when=FIRST_COMPLETED)
+            # Wake at least every five seconds, so that a changed limit applies promptly.
+            done, _ = wait(list(running), timeout=5, return_when=FIRST_COMPLETED)
             for future in done:
                 unit = running.pop(future)
                 result = future.result()

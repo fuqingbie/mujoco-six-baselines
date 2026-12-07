@@ -286,3 +286,50 @@ def test_one_group_can_wait_for_the_gpus_while_the_others_use_cpus(tmp_path):
     assert {job.device for job in jobs if job.priority != "seeds"} == {"cpu"}
     with pytest.raises(ValueError, match="choose cpu or cuda"):
         L.formal_plan(launcher(tmp_path, group_device=["seeds=gpu"]))
+
+
+def test_a_smaller_limit_parks_the_surplus_and_a_larger_one_resumes_it(tmp_path, monkeypatch):
+    args = launcher(tmp_path, max_cpu=3)
+    args.slice_minutes = 1e9  # no time-slice rotation: only the limit drives parking
+    jobs = L.formal_plan(args)[:3]
+    calls, stages = [], []
+    execute, spawn = fake_tools(set(), calls)
+    original_wait = FakeProcess.wait
+
+    def slow_wait(self):
+        time.sleep(22)  # long enough for the scheduler to react to the control file twice
+        return self.code
+
+    monkeypatch.setattr(FakeProcess, "wait", slow_wait)
+    monkeypatch.setattr(L, "execute", execute)
+    monkeypatch.setattr(L, "spawn", spawn)
+    real_spawn = L.spawn
+    seen = {}
+
+    def tracking_spawn(*a, **k):
+        stage = real_spawn(*a, **k)
+        seen[stage.log.name] = stage
+        return stage
+
+    monkeypatch.setattr(L, "spawn", tracking_spawn)
+    # lower the limit once all three stages are running; raise it again afterwards
+    changes = []
+
+    def after_three_starts():
+        time.sleep(3)  # in force at the five-second tick; back to three before the stages end
+        (tmp_path / "launcher-control.json").write_text(json.dumps({"max_cpu": 1}))
+        changes.append(time.monotonic())
+        time.sleep(9)
+        (tmp_path / "launcher-control.json").write_text(json.dumps({"max_cpu": 3}))
+
+    import threading
+    thread = threading.Thread(target=after_three_starts); thread.start()
+    try:
+        assert L.schedule(args, jobs) == 0
+    finally:
+        thread.join()
+    states = [json.loads(line) for line in (tmp_path / "launcher-state.jsonl").read_text().splitlines()]
+    parked = [row for row in states if row["state"] == "PARKED" and row.get("reason") == "cpu limit"]
+    resumed = [row for row in states if row["state"] == "RESUMED"]
+    assert len(parked) == 2 and len(resumed) >= 2  # two parked at the limit of one, then resumed
+    assert all(L.trained(job, tmp_path) for job in jobs)
