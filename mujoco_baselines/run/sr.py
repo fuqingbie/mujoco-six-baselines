@@ -45,6 +45,50 @@ NO_BETA_TAG = "sr-rma-no-beta-v1"
 NO_BETA_RECIPE = "configs/sr_rma/no_beta_v1.json"
 NO_BETA_MODES = {NO_BETA_ALGO: "beta1"}
 NO_BETA_TRAIN_SEEDS = C.TRAIN_SEEDS
+# Attribution (task 02): every arm is the frozen Full recipe with one change.
+ATTRIBUTION_PROTOCOL = "sr_attribution"
+ATTRIBUTION_TAG = "sr-rma-attribution-v1"
+ATTRIBUTION_RECIPE = "configs/sr_rma/attribution_v1.json"
+ATTRIBUTION_CHANGES = {
+    "attr_nopert": dict(action_pert=False),
+    "attr_plain_pert": dict(use_history=False, risk="none", gate_train_probability=0.0),
+    "attr_plain": dict(use_history=False, risk="none", gate_train_probability=0.0,
+                       action_pert=False),
+    "attr_labelenc": dict(detach_pred_grad=True, lambda_probe=1.0, lambda_cons=0.0),
+    "attr_nohist": dict(use_history=False),
+    "attr_nopert_nobeta": dict(action_pert=False, risk="none", gate_train_probability=0.0),
+    "attr_plain_beta": dict(use_history=False, action_pert=False),
+    "attr_nopriv": dict(critic_context=False),
+    # Device control: the Full recipe itself, trained on CPU (seeds 0 and 1 only),
+    # to price the CPU-versus-CUDA difference of the arms trained on CPU.
+    "attr_full_cpu": {},
+}
+ATTRIBUTION_MODES = {
+    "attr_nopert": "betamin", "attr_plain_pert": "beta1", "attr_plain": "beta1",
+    "attr_labelenc": "betamin", "attr_nohist": "betamin", "attr_nopert_nobeta": "beta1",
+    "attr_plain_beta": "betamin", "attr_nopriv": "betamin", "attr_full_cpu": "betamin",
+}
+ATTRIBUTION_SUPPLEMENTARY = {arm: "beta1" for arm in ("attr_nopert", "attr_labelenc", "attr_nohist",
+                                                      "attr_plain_beta", "attr_nopriv")}
+ATTRIBUTION_DEVICE_CONTROL = ("attr_full_cpu", (0, 1))
+# Repaired RMA baseline: context normalized, batch 256, observation normalization.
+RMA_FIXED_PROTOCOL = "rma_fixed"
+RMA_FIXED_TAG = "rma-fixed-v1"
+RMA_FIXED_RECIPE = "configs/sr_rma/rma_fixed_v1.json"
+RMA_FIXED_ALGOS = ("rma_fixed", "rma_fixed_pert", "rma_fixed_long")
+RMA_FIXED_MODES = {algo: "gated" for algo in RMA_FIXED_ALGOS}
+RMA_FIXED_PERT = dict(action_pert=True, p_pert=0.5, gain_low=0.6, gain_high=1.4)
+RMA_FIXED_LONG = dict(phase1_steps=2_700_000, phase2_steps=300_000)
+RMA_TUNABLES = {"batch_size", "adapter_lr", "history_length", "context_norm", "obs_norm",
+                "action_pert", "p_pert", "gain_low", "gain_high", "phase1_steps", "phase2_steps"}
+# Seeds 3 and 4 of the first-batch ablations and of RMA+.
+ABLATION_V2_PROTOCOL = "sr_fixed_ablation_v2"
+ABLATION_V2_TAG = "sr-rma-fixed-ablation-v2"
+ABLATION_V2_RECIPE = "configs/sr_rma/fixed_ablation_v2.json"
+RMA_PLUS_V2_PROTOCOL = "sr_rma_plus_v2"
+RMA_PLUS_V2_TAG = "sr-rma-plus-v2"
+RMA_PLUS_V2_RECIPE = "configs/sr_rma/rma_plus_v2.json"
+EXTRA_SEEDS = [3, 4]
 _FROZEN_FULL_BASELINE = dict(protocol=FIXED_PROTOCOL, tag=FIXED_TAG, recipe=FIXED_RECIPE,
                              commit="c7acfe454b2bd2ac66e47378769bb9a705685ad1",
                              sr_full_config_hash="9a7f0af0165ce1c9d07eedb8895f25762defbfee6333ac6b4246dd66fc6e8756")
@@ -61,6 +105,20 @@ RECIPE_SPECS = {
     NO_BETA_PROTOCOL: dict(tag=NO_BETA_TAG, recipe=NO_BETA_RECIPE, modes=NO_BETA_MODES,
                            seeds=list(NO_BETA_TRAIN_SEEDS), freeze="no_beta_freeze.json",
                            manifest="no_beta_eval_manifest", fixed_beta=1.0),
+    ABLATION_V2_PROTOCOL: dict(tag=ABLATION_V2_TAG, recipe=ABLATION_V2_RECIPE, modes=ABLATION_MODES,
+                               seeds=list(EXTRA_SEEDS), freeze="ablation_v2_freeze.json",
+                               manifest="fixed_ablation_v2_eval_manifest"),
+    RMA_PLUS_V2_PROTOCOL: dict(tag=RMA_PLUS_V2_TAG, recipe=RMA_PLUS_V2_RECIPE, modes=RMA_PLUS_MODES,
+                               seeds=list(EXTRA_SEEDS), freeze="rma_plus_v2_freeze.json",
+                               manifest="rma_plus_v2_eval_manifest", fixed_beta=1.0,
+                               supplementary=RMA_PLUS_SUPPLEMENTARY),
+    ATTRIBUTION_PROTOCOL: dict(tag=ATTRIBUTION_TAG, recipe=ATTRIBUTION_RECIPE, modes=ATTRIBUTION_MODES,
+                               seeds=list(C.TRAIN_SEEDS), freeze="attribution_freeze.json",
+                               manifest="attribution_eval_manifest",
+                               supplementary=ATTRIBUTION_SUPPLEMENTARY),
+    RMA_FIXED_PROTOCOL: dict(tag=RMA_FIXED_TAG, recipe=RMA_FIXED_RECIPE, modes=RMA_FIXED_MODES,
+                             seeds=list(C.TRAIN_SEEDS), freeze="rma_fixed_freeze.json",
+                             manifest="rma_fixed_eval_manifest", selection="rma_fixed_selection.json"),
 }
 FINAL_PROTOCOLS = ("sr_final", *RECIPE_SPECS)
 PROTOCOLS = ("sr_smoke", "sr_dev", *FINAL_PROTOCOLS)
@@ -77,6 +135,12 @@ TUNABLES = {
     RMA_PLUS_ALGO: {"beta_min", "lambda_probe", "p_beta_one", "gate_train_probability", "detach_pred_grad"},
     NO_BETA_ALGO: {"beta_min", "lambda_probe", "p_beta_one", "gate_train_probability", "risk"},
 }
+TUNABLES["rma_tuned"] = TUNABLES["rma_tuned"] | {"context_norm"}
+TUNABLES.update({arm: {"beta_min", "lambda_probe", "p_beta_one", "history_length",
+                       "gate_train_probability", "use_history", "action_pert", "risk",
+                       "detach_pred_grad", "lambda_cons", "critic_context"}
+                 for arm in ATTRIBUTION_CHANGES})
+TUNABLES.update({algo: RMA_TUNABLES for algo in RMA_FIXED_ALGOS})
 
 
 def read_json(path):
@@ -152,36 +216,121 @@ def _validate_no_beta_overrides(overrides, commit):
         raise ValueError("no-beta must match frozen Full with only risk and gate_train_probability changed")
 
 
+def _same_types(overrides, changes):
+    """False when a boolean sits where a number belongs, or the reverse (False == 0 in Python)."""
+    return all(isinstance(overrides.get(key), bool) == isinstance(value, bool)
+               for key, value in changes.items())
+
+
+def _validate_attribution_overrides(algo, overrides, commit):
+    """An attribution arm is frozen Full plus exactly the registered change."""
+    baseline, baseline_cfg = _frozen_full(commit)
+    changed = ATTRIBUTION_CHANGES[algo]
+    if (overrides != dict(baseline, **changed) or not _same_types(overrides, changed)
+            or configuration(algo, overrides) != dict(baseline_cfg, **changed)):
+        raise ValueError(f"{algo} must match frozen Full with only {sorted(changed)} changed")
+
+
+def _validate_attribution_recipe(recipe, commit):
+    if (recipe.get("baseline") != _FROZEN_FULL_BASELINE
+            or isinstance(recipe.get("fixed_beta"), bool)
+            or recipe.get("arms") != ATTRIBUTION_CHANGES
+            or recipe.get("supplementary_evaluation_modes") != ATTRIBUTION_SUPPLEMENTARY
+            or [row.get("id") for row in recipe.get("contrasts", [])] != [f"C{i}" for i in range(1, 10)]
+            or not {"rule", "branch_i", "branch_ii"} <= set(recipe.get("gate", {}))):
+        raise ValueError(f"unexpected contents in the committed {ATTRIBUTION_RECIPE}")
+    for algo in ATTRIBUTION_CHANGES:
+        _validate_attribution_overrides(algo, recipe["selected"][algo], commit)
+
+
+def _validate_ablation_v2_recipe(recipe, commit):
+    first = _committed_recipe(commit, ABLATION_RECIPE)
+    expected = {key: value for key, value in first.items() if key != "selection_provenance"}
+    expected.update(protocol=ABLATION_V2_PROTOCOL, train_seeds=EXTRA_SEEDS)
+    stripped = {key: value for key, value in recipe.items() if key != "selection_provenance"}
+    if stripped != expected:
+        raise ValueError(f"{ABLATION_V2_RECIPE} must equal the first-batch recipe with seeds 3 and 4")
+
+
+def _validate_rma_plus_v2_recipe(recipe, commit):
+    _validate_rma_plus_recipe(recipe, commit)
+    first = _committed_recipe(commit, RMA_PLUS_RECIPE)
+    skip = ("protocol", "train_seeds")
+    if ({k: v for k, v in recipe.items() if k not in skip}
+            != {k: v for k, v in first.items() if k not in skip}):
+        raise ValueError(f"{RMA_PLUS_V2_RECIPE} must equal the RMA+ recipe with seeds 3 and 4")
+
+
+def _rma_fixed_selection(args, commit):
+    """The DEV selection receipt that fixes the repaired RMA configuration."""
+    if getattr(args, "selection_file", None) is None:
+        raise ValueError(f"{RMA_FIXED_PROTOCOL} requires a DEV selection receipt (--selection-file)")
+    receipt = read_json(args.selection_file)
+    recipe = _committed_recipe(commit, RMA_FIXED_RECIPE)
+    chosen, candidates = receipt.get("selected", {}), recipe.get("candidates", {})
+    if (receipt.get("protocol") != RMA_FIXED_PROTOCOL or receipt.get("commit") != commit
+            or receipt.get("dev_seeds") != recipe["selection"]["train_seeds"]
+            or not candidates or set(chosen) != set(candidates)
+            or any(chosen[name] not in values for name, values in candidates.items())):
+        raise ValueError("the RMA selection receipt does not match the committed recipe and commit")
+    return receipt
+
+
+def _rma_fixed_overrides(args, recipe):
+    overrides = dict(recipe["fixed"], **_rma_fixed_selection(args, git_rev("HEAD"))["selected"])
+    if args.algo == "rma_fixed_pert":
+        overrides.update(RMA_FIXED_PERT)
+    elif args.algo == "rma_fixed_long":
+        overrides.update(RMA_FIXED_LONG)
+    return overrides
+
+
 def _recipe_overrides(args, commit):
     """Read and validate the committed recipe of a frozen protocol."""
     spec = RECIPE_SPECS[args.protocol]
     recipe = _committed_recipe(commit, spec["recipe"])
     selected = recipe.get("selected", {})
-    if (recipe.get("protocol") != args.protocol or not isinstance(selected, dict)
-            or set(selected) != set(spec["modes"])
-            or recipe.get("train_seeds") != spec["seeds"]
-            or recipe.get("evaluation_modes") != spec["modes"]
-            or recipe.get("fixed_beta") != spec.get("fixed_beta", 0.25)
-            or any(not isinstance(item, dict) for item in selected.values())):
-        raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
-    if any(selected[algo].get("beta_min") != recipe["fixed_beta"]
-           for algo in spec["modes"] if algo in CF.SR_RMA_VARIANTS):
-        raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
-    if args.protocol == ABLATION_PROTOCOL and (
-            selected["sr_full_nodyn"].get("detach_pred_grad") is not True
-            or selected["sr_full_noprobe"].get("lambda_probe") != 0):
-        raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
-    if args.protocol == RMA_PLUS_PROTOCOL:
-        _validate_rma_plus_recipe(recipe, commit)
-    if args.protocol == NO_BETA_PROTOCOL:
-        if (recipe.get("baseline") != _FROZEN_FULL_BASELINE
-                or isinstance(recipe.get("fixed_beta"), bool)
-                or recipe.get("train_beta_min") != 0.25):
+    if args.protocol == RMA_FIXED_PROTOCOL:
+        # The repaired RMA is selected on DEV after the code freeze: its recipe
+        # lists candidates and every formal run carries the selection receipt.
+        if (recipe.get("protocol") != args.protocol or recipe.get("train_seeds") != spec["seeds"]
+                or recipe.get("evaluation_modes") != spec["modes"]):
             raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
-        _validate_no_beta_overrides(selected[NO_BETA_ALGO], commit)
-    if args.algo not in spec["modes"]:
-        raise ValueError(f"{args.protocol} supports only {' and '.join(spec['modes'])}")
-    overrides = selected[args.algo]
+        if args.algo not in spec["modes"]:
+            raise ValueError(f"{args.protocol} supports only {' and '.join(spec['modes'])}")
+        overrides = _rma_fixed_overrides(args, recipe)
+    else:
+        if (recipe.get("protocol") != args.protocol or not isinstance(selected, dict)
+                or set(selected) != set(spec["modes"])
+                or recipe.get("train_seeds") != spec["seeds"]
+                or recipe.get("evaluation_modes") != spec["modes"]
+                or recipe.get("fixed_beta") != spec.get("fixed_beta", 0.25)
+                or any(not isinstance(item, dict) for item in selected.values())):
+            raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
+        if any(selected[algo].get("beta_min") != recipe["fixed_beta"]
+               for algo in spec["modes"] if algo in CF.SR_RMA_VARIANTS):
+            raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
+        if args.protocol in (ABLATION_PROTOCOL, ABLATION_V2_PROTOCOL) and (
+                selected["sr_full_nodyn"].get("detach_pred_grad") is not True
+                or selected["sr_full_noprobe"].get("lambda_probe") != 0):
+            raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
+        if args.protocol in (RMA_PLUS_PROTOCOL, RMA_PLUS_V2_PROTOCOL):
+            _validate_rma_plus_recipe(recipe, commit)
+        if args.protocol == RMA_PLUS_V2_PROTOCOL:
+            _validate_rma_plus_v2_recipe(recipe, commit)
+        if args.protocol == ABLATION_V2_PROTOCOL:
+            _validate_ablation_v2_recipe(recipe, commit)
+        if args.protocol == NO_BETA_PROTOCOL:
+            if (recipe.get("baseline") != _FROZEN_FULL_BASELINE
+                    or isinstance(recipe.get("fixed_beta"), bool)
+                    or recipe.get("train_beta_min") != 0.25):
+                raise ValueError(f"unexpected contents in the committed {spec['recipe']}")
+            _validate_no_beta_overrides(selected[NO_BETA_ALGO], commit)
+        if args.protocol == ATTRIBUTION_PROTOCOL:
+            _validate_attribution_recipe(recipe, commit)
+        if args.algo not in spec["modes"]:
+            raise ValueError(f"{args.protocol} supports only {' and '.join(spec['modes'])}")
+        overrides = selected[args.algo]
     if args.config is not None and read_json(args.config) != overrides:
         raise ValueError(f"--config must match the committed {spec['recipe']}")
     return overrides
@@ -190,7 +339,7 @@ def _recipe_overrides(args, commit):
 def configuration(algo, overrides, budget=None):
     if not isinstance(overrides, dict) or set(overrides).difference(TUNABLES[algo]):
         raise ValueError(f"invalid hyperparameter overrides for {algo}: {overrides}")
-    if algo == "rma_tuned":
+    if algo == "rma_tuned" or algo in RMA_FIXED_ALGOS:
         cfg = dict(CF.RMA_TUNED, **overrides)
         if budget is not None:
             cfg["phase1_steps"] = budget // 2
@@ -201,6 +350,8 @@ def configuration(algo, overrides, budget=None):
             variant = CF.SR_RMA_PLUS
         elif algo == NO_BETA_ALGO:
             variant = CF.SR_FULL_NO_BETA
+        elif algo in ATTRIBUTION_CHANGES:
+            variant = CF.SR_RMA_VARIANTS["sr_full"]  # arms differ from Full only by their overrides
         else:
             variant = CF.SR_RMA_VARIANTS[algo]
         cfg = {**CF.SR_RMA_BASE, **variant, **overrides}
@@ -217,7 +368,8 @@ def config_digest(cfg):
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("protocol", choices=PROTOCOLS)
-    p.add_argument("algo", choices=(*VARIANTS, RMA_PLUS_ALGO, NO_BETA_ALGO))
+    p.add_argument("algo", choices=(*VARIANTS, RMA_PLUS_ALGO, NO_BETA_ALGO, *ATTRIBUTION_CHANGES,
+                                     *RMA_FIXED_ALGOS))
     p.add_argument("task", choices=C.TASKS)
     p.add_argument("seed", type=int)
     p.add_argument("--grid", choices=("dev", "test"), required=True)
@@ -231,17 +383,21 @@ def parser():
     modes.add_argument("--eval-only", action="store_true")
     p.add_argument("--eval-mode", choices=("gated", "beta1", "betamin"), default="gated")
     p.add_argument("--gate-file", type=Path, help="selection and G1/G2 receipt for sr_final")
+    p.add_argument("--selection-file", type=Path,
+                   help=f"DEV selection receipt for {RMA_FIXED_PROTOCOL}")
     p.add_argument("--trace", action="store_true", help="record the first three episodes per cell")
     return p
 
 
-def _rma_plus_supplementary(args):
-    return (args.protocol == RMA_PLUS_PROTOCOL
-            and args.eval_mode == RMA_PLUS_SUPPLEMENTARY.get(args.algo))
+def _supplementary(args):
+    """True for the second evaluation rule of a checkpoint (allowed with --eval-only only)."""
+    spec = RECIPE_SPECS.get(args.protocol)
+    return (spec is not None and args.eval_mode == spec.get("supplementary", {}).get(args.algo)
+            and args.eval_mode != spec["modes"][args.algo])
 
 
 def _status_path(args, job_dir):
-    mode = f".{args.eval_mode}" if _rma_plus_supplementary(args) else ""
+    mode = f".{args.eval_mode}" if _supplementary(args) else ""
     return job_dir / f"status{mode}.json"
 
 
@@ -252,9 +408,17 @@ def _validate(args, overrides, commit):
     if (args.grid == "test") != formal:
         raise ValueError("sr_final requires test; sr_fixed_final requires test; "
                          "sr_fixed_ablation requires test; sr_rma_plus requires test; sr_no_beta requires test; "
+                         "sr_fixed_ablation_v2, sr_rma_plus_v2, sr_attribution and rma_fixed require test; "
                          "sr_smoke and sr_dev use dev")
     if args.algo == RMA_PLUS_ALGO and args.protocol != RMA_PLUS_PROTOCOL:
         raise ValueError(f"{RMA_PLUS_ALGO} requires the {RMA_PLUS_PROTOCOL} protocol")
+    for family, protocol in ((tuple(ATTRIBUTION_CHANGES), ATTRIBUTION_PROTOCOL),
+                             (RMA_FIXED_ALGOS, RMA_FIXED_PROTOCOL),
+                             (tuple(ABLATION_MODES), (ABLATION_PROTOCOL, ABLATION_V2_PROTOCOL)),
+                             (RMA_PLUS_ALGO, (RMA_PLUS_PROTOCOL, RMA_PLUS_V2_PROTOCOL))):
+        if args.algo in family and args.protocol not in ((protocol,) if isinstance(protocol, str)
+                                                         else protocol):
+            raise ValueError(f"{args.algo} requires the {protocol if isinstance(protocol, str) else ' or '.join(protocol)} protocol")
     if args.algo == NO_BETA_ALGO and args.protocol != NO_BETA_PROTOCOL:
         if (args.protocol != "sr_smoke" or not args.train_only or args.stop_after is None
                 or args.budget is not None):
@@ -274,10 +438,11 @@ def _validate(args, overrides, commit):
             raise ValueError("formal requires a held-out train seed and the full budget")
     if spec is not None:
         primary = args.algo in spec["modes"] and args.eval_mode == spec["modes"][args.algo]
-        if not primary and not (_rma_plus_supplementary(args) and args.eval_only):
+        if not primary and not (_supplementary(args) and args.eval_only):
             pairs = " and ".join(f"{spec['modes'][algo]} for {algo}" for algo in spec["modes"])
-            if args.protocol == RMA_PLUS_PROTOCOL:
-                pairs += " or betamin with --eval-only"
+            extra = spec.get("supplementary", {}).get(args.algo)
+            if extra:
+                pairs += f" or {extra} with --eval-only"
             raise ValueError(f"{args.protocol} requires {pairs}")
         if args.gate_file is not None:
             raise ValueError(f"{args.protocol} uses only the committed recipe")
@@ -455,7 +620,7 @@ def _seal_formal_checkpoint(args, job_dir, commit, config_hash, steps):
 
 
 def _run_locked(args, overrides, commit, cfg, sha, root, job_dir):
-    mod_name = "rma" if args.algo == "rma_tuned" else "sr_rma"
+    mod_name = "rma" if args.algo.startswith("rma") else "sr_rma"
     mod = importlib.import_module(f"mujoco_baselines.algos.{mod_name}")
     config_path = job_dir / "config.json"
     target = cfg["budget"]

@@ -487,6 +487,60 @@ def _current_context(env) -> np.ndarray:
                        "make_train_env(..., context_out=True) required")
 
 
+def _expert_context(context, cfg):
+    """Context as the expert encoder and the critic read it.
+
+    Default: the raw multipliers (about 1 +- 0.1), as in the SPARC port.  With
+    context_norm=True the same values enter as (c - 1) / 0.1, i.e. in [-1, 1],
+    which is how SR-RMA feeds its critic and probe.
+    """
+    return (context - 1.0) / 0.1 if cfg.get("context_norm") else context
+
+
+class _ActionGain:
+    """Per-episode actuator gains of change D (action_pert), drawn from an RNG of their own.
+
+    The executed action is clip(gain * a) while the replay and the history
+    keep the policy's own action a, exactly as the SR-RMA trainer does.  The
+    RNG is independent of every other stream, so switching the option off
+    leaves the default trajectory untouched.
+    """
+
+    def __init__(self, cfg, seed):
+        self.on = bool(cfg.get("action_pert"))
+        self.rng = np.random.default_rng(seed + 7919) if self.on else None
+        self.p = float(cfg.get("p_pert", 0.5))
+        self.low, self.high = float(cfg.get("gain_low", 0.6)), float(cfg.get("gain_high", 1.4))
+        self.gain = None
+
+    def reset(self, act_dim):
+        """Draw the gains of the episode that is starting."""
+        if self.on and self.rng.random() < self.p:
+            self.gain = self.rng.uniform(self.low, self.high, act_dim).astype(np.float32)
+        else:
+            self.gain = None
+
+    def __call__(self, action, low, high):
+        return np.clip(action * self.gain, low, high) if self.gain is not None else action
+
+    def state(self):
+        return self.rng.bit_generator.state if self.on else None
+
+    def load(self, state):
+        if self.on and state is not None:
+            self.rng.bit_generator.state = state
+
+
+def _resume_signature(sig, cfg):
+    """Extend a resume signature with the options that change the saved arrays' meaning."""
+    if cfg.get("context_norm"):
+        sig["context_norm"] = True
+    if cfg.get("action_pert"):
+        sig.update(action_pert=True, p_pert=float(cfg["p_pert"]),
+                   gain_low=float(cfg["gain_low"]), gain_high=float(cfg["gain_high"]))
+    return sig
+
+
 def _rng_states():
     st = {
         "torch": torch.get_rng_state(),
@@ -655,6 +709,7 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
     obs_dim, act_dim, a_low, a_high = _env_dims(env)
     context = _current_context(env)
     normalizer = _obs_normalizer(obs_dim, cfg)
+    gain = _ActionGain(cfg, seed)
     stop_step = min(p1_steps, int(cfg.get("stop_after", p1_steps)))
     obs_shape, context_shape, action_shape = (obs_dim,), (context_dim,), (act_dim,)
 
@@ -700,6 +755,7 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
                learning_starts=learning_starts)
     if normalizer is not None:
         sig.update(obs_norm=True, batch_size=batch_size)
+    _resume_signature(sig, cfg)
     if os.path.exists(P["p1_state"]):
         try:
             st = torch.load(P["p1_state"], map_location="cpu", weights_only=False,
@@ -731,6 +787,7 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
                 _restore_env_rng(env, st["env_rng"])
                 obs, _ = env.reset()
                 context = _current_context(env)
+                gain.load(st.get("gain_rng"))
                 ep_ret = ep_len = 0.0
                 print(f"[rma:{task}:s{seed}] phase1 resume from step {start_step}",
                       flush=True)
@@ -741,6 +798,7 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
             env.reset(seed=seed)
             obs, _ = env.reset(seed=seed)
             context = _current_context(env)
+    gain.reset(act_dim)
 
     log_freq = int(cfg.get("log_freq", LOG_FREQ))
     actor_loss = q1_loss = q2_loss = alpha_loss = None
@@ -759,10 +817,12 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
             with torch.no_grad():
                 a, _, _ = expert_policy.get_action(
                     torch.tensor(policy_obs, dtype=torch.float32, device=device).view(1, -1),
-                    torch.tensor(context, dtype=torch.float32, device=device).view(1, -1))
+                    torch.tensor(_expert_context(context, cfg), dtype=torch.float32,
+                                 device=device).view(1, -1))
             action = a.detach().cpu().numpy()[0]
 
-        next_obs, reward, terminated, truncated, info = env.step(action)
+        # the buffer keeps the policy's action; the environment may see it scaled
+        next_obs, reward, terminated, truncated, info = env.step(gain(action, a_low, a_high))
         next_obs = np.asarray(next_obs, dtype=np.float32)
         reward = float(reward)
         ep_ret += reward
@@ -783,10 +843,12 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
                 "phase": 1, "step": global_step, "episode": episodes,
                 "episode_return": round(ep_ret, 4),
                 "episode_length": int(ep_len),
+                **({"gain_on": gain.gain is not None} if gain.on else {}),
             })
             obs, _ = env.reset()
             obs = np.asarray(obs, dtype=np.float32)
             context = _current_context(env)
+            gain.reset(act_dim)
             ep_ret = ep_len = 0.0
         else:
             obs = next_obs
@@ -796,9 +858,9 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
         if global_step > learning_starts:
             data = rb.sample(batch_size, normalizer)
             batch_obs = data["obs"]
-            batch_ctx = data["context"]
+            batch_ctx = _expert_context(data["context"], cfg)
             batch_next_obs = data["next_obs"]
-            batch_next_ctx = data["next_context"]
+            batch_next_ctx = _expert_context(data["next_context"], cfg)
             batch_actions = data["actions"]
             batch_rewards = data["rewards"]      # (B, 1)
             batch_dones = data["dones"]          # (B, 1)
@@ -903,6 +965,8 @@ def _run_phase1(job_dir, task, seed, cfg, counters, P):
             }
             if normalizer is not None:
                 state["obs_norm"] = normalizer.state_dict()
+            if gain.on:
+                state["gain_rng"] = gain.state()
             _torch_save(state, P["p1_state"])
             if not (stop_step < p1_steps and global_step + 1 == stop_step):
                 counters["phase1_steps"] = global_step + 1
@@ -961,6 +1025,7 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
     a_high = np.asarray(expert_ckpt["action_high"], dtype=np.float32)
     assert int(expert_ckpt["context_dim"]) == context_dim
     normalizer = _obs_normalizer(obs_dim, cfg, expert_ckpt)
+    gain = _ActionGain(cfg, seed)
     stop_step = min(p2_steps, int(cfg.get("stop_after", counters["phase1_steps"] + p2_steps))
                     - counters["phase1_steps"])
 
@@ -1012,6 +1077,7 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
                learning_starts=learning_starts, history_length=history_length)
     if normalizer is not None:
         sig.update(obs_norm=True, batch_size=batch_size, adapter_lr=adapter_lr)
+    _resume_signature(sig, cfg)
     if os.path.exists(P["p2_state"]):
         try:
             st = torch.load(P["p2_state"], map_location="cpu", weights_only=False,
@@ -1035,6 +1101,7 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
                 obs = np.asarray(obs, dtype=np.float32)
                 context = _current_context(env)
                 history = np.zeros(history_shape, dtype=np.float32)
+                gain.load(st.get("gain_rng"))
                 ep_ret = ep_len = 0.0  # abandoned in-progress episode
                 print(f"[rma:{task}:s{seed}] phase2 resume from step {start_step}",
                       flush=True)
@@ -1046,6 +1113,7 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
             obs, _ = env.reset(seed=seed)
             obs = np.asarray(obs, dtype=np.float32)
             context = _current_context(env)
+    gain.reset(act_dim)
 
     log_freq = int(cfg.get("log_freq", LOG_FREQ))
 
@@ -1059,7 +1127,8 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
                 torch.tensor(hist_t, dtype=torch.float32, device=device).view(1, *history_shape))
         action = a.detach().cpu().numpy()[0]
 
-        next_obs, reward, terminated, truncated, info = env.step(action)
+        # history and buffer keep the policy's action; the environment may see it scaled
+        next_obs, reward, terminated, truncated, info = env.step(gain(action, a_low, a_high))
         next_obs = np.asarray(next_obs, dtype=np.float32)
         reward = float(reward)
         ep_ret += reward
@@ -1080,11 +1149,13 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
             _append_jsonl(P["progress"], {
                 "phase": 2, "step": global_step, "episode": episodes,
                 "episode_return": round(ep_ret, 4), "episode_length": int(ep_len),
+                **({"gain_on": gain.gain is not None} if gain.on else {}),
             })
             obs, _ = env.reset()
             obs = np.asarray(obs, dtype=np.float32)
             context = _current_context(env)
             history[:] = 0.0
+            gain.reset(act_dim)
             ep_ret = ep_len = 0.0
         else:
             obs = next_obs
@@ -1093,10 +1164,9 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
         # supervised regression on the expert's context latent
         if global_step > learning_starts:
             data = rb.sample(batch_size)
-            batch_ctx = data["context"]
             batch_hist = data["history"]
             with torch.no_grad():
-                z = expert_policy.encoder(batch_ctx)
+                z = expert_policy.encoder(_expert_context(data["context"], cfg))
             z_hat = adapter_policy.adapter(batch_hist)
             adapter_loss = F.mse_loss(z_hat, z.detach())
             adapter_optimizer.zero_grad()
@@ -1131,6 +1201,8 @@ def _run_phase2(job_dir, task, seed, cfg, counters, P):
                 "obs_dim": obs_dim, "act_dim": act_dim,
                 "history_length": history_length,
             }
+            if gain.on:
+                state["gain_rng"] = gain.state()
             _torch_save(state, P["p2_state"])
             counters["phase2_steps"] = global_step + 1
             counters["real_transitions"] = counters["phase1_steps"] + counters["phase2_steps"]
@@ -1322,10 +1394,12 @@ def load_eval_adapter(job_dir: str, task: str, seed: int, cfg: dict):
 class _NominalExpertAdapter:
     """Pilot-only DEV view of a phase-1 expert with a fixed nominal input."""
 
-    def __init__(self, policy, normalizer, device):
+    def __init__(self, policy, normalizer, device, context_norm=False):
         self.policy = policy.to(device).eval()
         self.normalizer = normalizer
         self.device = device
+        # the nominal context is (1, 1) for a raw encoder and (0, 0) once normalized
+        self.nominal_context = torch.zeros if context_norm else torch.ones
 
     def reset_episodes(self, mask):
         pass
@@ -1334,7 +1408,7 @@ class _NominalExpertAdapter:
     def act(self, obs, active):
         obs = self.normalizer.normalize(obs)
         obs = torch.as_tensor(obs, device=self.device)
-        context = torch.ones((obs.shape[0], 2), device=self.device)
+        context = self.nominal_context((obs.shape[0], 2), device=self.device)
         mean, _ = self.policy(obs, context)
         return (torch.tanh(mean) * self.policy.action_scale + self.policy.action_bias).cpu().numpy()
 
@@ -1347,4 +1421,5 @@ def load_nominal_expert_adapter(path, cfg):
     )
     policy.load_state_dict(checkpoint["state_dict"])
     normalizer = _obs_normalizer(checkpoint["obs_dim"], cfg, checkpoint)
-    return _NominalExpertAdapter(policy, normalizer, _resolve_device(cfg))
+    return _NominalExpertAdapter(policy, normalizer, _resolve_device(cfg),
+                                 context_norm=bool(cfg.get("context_norm", False)))

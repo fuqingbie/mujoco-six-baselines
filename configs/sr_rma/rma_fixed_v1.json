@@ -1,0 +1,75 @@
+{
+  "protocol": "rma_fixed",
+  "tag": "rma-fixed-v1",
+  "train_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "evaluation_modes": {
+    "rma_fixed": "gated",
+    "rma_fixed_pert": "gated",
+    "rma_fixed_long": "gated"
+  },
+  "original_rma": {
+    "protocol": "sr_dev",
+    "algo": "rma_tuned",
+    "recipe": "SPARC defaults",
+    "note": "The original RMA rows are the frozen shared-protocol results (batch 32, raw context, no observation normalization)."
+  },
+  "fixed": {
+    "context_norm": true,
+    "obs_norm": true,
+    "batch_size": 256
+  },
+  "candidates": {
+    "adapter_lr": [
+      0.0003,
+      0.001
+    ],
+    "history_length": [
+      30,
+      50
+    ]
+  },
+  "pert": {
+    "action_pert": true,
+    "p_pert": 0.5,
+    "gain_low": 0.6,
+    "gain_high": 1.4
+  },
+  "long": {
+    "phase1_steps": 2700000,
+    "phase2_steps": 300000
+  },
+  "selection": {
+    "protocol": "sr_dev",
+    "algo": "rma_tuned",
+    "train_seeds": [
+      100,
+      101
+    ],
+    "grid": "dev",
+    "device": "cpu",
+    "budget": 3000000,
+    "reference": "configs/sr_rma/dev_reference.json",
+    "reference_values": {
+      "hopper": 1382.8996704091783,
+      "halfcheetah": 8046.079478852036,
+      "walker2d": 3169.4320536295963
+    },
+    "criterion": "Largest equal-weight mean over the three tasks of the DEV grid return divided by that task's original RMA DEV reference; ties within 1% of the best are broken by the worst-10% DEV return."
+  },
+  "sensitivity_gate": "For the selected configuration's DEV experts: mean action change between the corners of the training range, taken with the expert's own context convention. At least 0.01 records 'context pathway active'; otherwise 'the context pathway carries no information under the narrow distribution'. Both outcomes proceed to the formal runs.",
+  "arms": {
+    "rma_fixed": "the DEV-selected configuration",
+    "rma_fixed_pert": "the DEV-selected configuration plus change D",
+    "rma_fixed_long": "P2 diagnostic: phase one 2.7M steps and phase two 0.3M steps, to price the two-phase split"
+  },
+  "selection_provenance": {
+    "as_of_beijing": "2026-12-07",
+    "source": "Task 02, section 5 and B3; diagnosis sections 3.2 and 4.1"
+  }
+}

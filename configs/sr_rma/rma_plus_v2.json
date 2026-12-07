@@ -1,0 +1,40 @@
+{
+  "protocol": "sr_rma_plus_v2",
+  "fixed_beta": 1.0,
+  "train_beta_min": 0.25,
+  "train_seeds": [
+    3,
+    4
+  ],
+  "evaluation_modes": {
+    "sr_rma_plus": "beta1"
+  },
+  "supplementary_evaluation_modes": {
+    "sr_rma_plus": "betamin"
+  },
+  "selected": {
+    "sr_rma_plus": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.5,
+      "p_beta_one": 0.25,
+      "detach_pred_grad": true,
+      "lambda_probe": 0.0
+    }
+  },
+  "baseline": {
+    "protocol": "sr_fixed_final",
+    "tag": "sr-rma-fixed-final-v1",
+    "recipe": "configs/sr_rma/fixed_final_v1.json",
+    "commit": "c7acfe454b2bd2ac66e47378769bb9a705685ad1",
+    "sr_full_config_hash": "9a7f0af0165ce1c9d07eedb8895f25762defbfee6333ac6b4246dd66fc6e8756"
+  },
+  "selection_provenance": {
+    "budget": 3000000,
+    "changes": {
+      "detach_pred_grad": "The forward head still learns to predict the next observation change. Its gradient does not update the history encoder.",
+      "lambda_probe": "Disable the supervised mass/friction probe loss."
+    },
+    "primary_evaluation": "Fixed beta=1, the mean of the predicted return quantiles.",
+    "supplementary_evaluation": "Fixed beta=0.25 on the same trained checkpoint."
+  }
+}

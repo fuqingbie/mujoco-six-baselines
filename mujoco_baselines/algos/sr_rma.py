@@ -188,12 +188,31 @@ class _Training:
         self.tau = (torch.arange(n, dtype=torch.float32, device=device) + 0.5) / n
         self.obs_norm = RunningNorm(obs_dim, clip=cfg["obs_norm_clip"])
         self.delta_norm = RunningNorm(obs_dim, clip=cfg["obs_norm_clip"])
+        # Attribution switches, both default on: every consumer of the history
+        # representation goes through encode(), and the critic reads the true
+        # mass/friction context. With the defaults the operations are those of
+        # the frozen Full recipe (bitwise invariance is covered by tests).
+        self.use_history = bool(cfg.get("use_history", True))
+        self.critic_context = bool(cfg.get("critic_context", True))
 
     def tensor(self, x):
         return torch.as_tensor(x, dtype=torch.float32, device=self.device)
 
     def norm_obs(self, x):
         return self.obs_norm.normalize(x) if self.cfg["obs_norm"] else x
+
+    def zero_z(self, batch):
+        return torch.zeros(batch, int(self.cfg["z_dim"]), device=self.device)
+
+    def encode(self, hist):
+        """History representation of a (batch, length, obs+act) tensor.
+
+        An arm without history (use_history=False) has z = 0 everywhere, so its
+        actor and critic see a constant in place of the representation.
+        """
+        if not self.use_history:
+            return self.zero_z(len(hist))
+        return self.modules["encoder"](hist)
 
     def histories(self, replay, idx):
         return self.tensor(replay.gather_history(
@@ -208,9 +227,9 @@ class _Training:
     @torch.no_grad()
     def action(self, obs, raw_history, length, beta, predict=False):
         hist = raw_history.copy()
-        if length:
+        if length and self.use_history:
             hist[-length:, :obs.size] = self.norm_obs(hist[-length:, :obs.size])
-        z = self.modules["encoder"](self.tensor(hist[None]))
+        z = self.encode(self.tensor(hist[None]))
         x = self.tensor(self.norm_obs(obs)[None])
         a, _ = self.modules["actor"].sample(x, z, self.tensor([[beta]]))
         prediction = None
@@ -220,6 +239,8 @@ class _Training:
 
     def update_encoder(self, replay, rng, idx):
         cfg = self.cfg
+        if not self.use_history:
+            return self._update_without_history(replay, idx)
         hist = self.histories(replay, idx)
         z = self.modules["encoder"](hist)
         # lambda_probe == 0 is the no-probe ablation: skip reading the probe
@@ -257,22 +278,47 @@ class _Training:
         self.enc_opt.step()
         return dyn_loss.detach(), cons_loss.detach(), probe_loss.detach()
 
+    def _update_without_history(self, replay, idx):
+        """No history representation: the encoder and probe are never updated.
+
+        A gated arm still trains its forward head on z = 0, because the gate
+        reads that head's prediction error. Any other arm skips the step and
+        reports L_dyn, L_cons and L_probe as zero.
+        """
+        if self.cfg["risk"] != "gated":
+            zero = self.zero_z(len(idx)).new_zeros(())
+            return zero, zero, zero
+        obs = replay.obs[idx]
+        action = self.tensor(replay.action[idx])
+        pred = self.modules["forward_head"](
+            torch.cat((self.tensor(self.norm_obs(obs)), action, self.zero_z(len(idx))), dim=-1))
+        dyn_loss = F.mse_loss(pred, self.tensor(self.delta_norm.normalize(replay.next_obs[idx] - obs)))
+        self.enc_opt.zero_grad(set_to_none=True)
+        dyn_loss.backward()
+        self.enc_opt.step()
+        return dyn_loss.detach(), dyn_loss.new_zeros(()), dyn_loss.new_zeros(())
+
     def update_policy(self, replay, idx, global_step):
         cfg = self.cfg
         obs = self.tensor(self.norm_obs(replay.obs[idx]))
         obs2 = self.tensor(self.norm_obs(replay.next_obs[idx]))
         action = self.tensor(replay.action[idx])
         context = self.tensor((replay.context[idx] - 1.0) / 0.1)
+        if not self.critic_context:
+            context = torch.zeros_like(context)  # nopriv arm: the critic is not told the parameters
         beta = self.tensor(replay.beta[idx]).reshape(-1, 1)
         reward = self.tensor(replay.reward[idx]).reshape(-1, 1)
         terminated = self.tensor(replay.terminated[idx]).reshape(-1, 1)
-        hist = self.histories(replay, idx)
         actor = self.modules["actor"]
         with torch.no_grad():
-            next_row = torch.cat((obs2, action), dim=-1).unsqueeze(1)
-            next_hist = torch.cat((hist[:, 1:], next_row), dim=1)
-            z = self.modules["encoder"](hist)
-            z2 = self.modules["encoder"](next_hist)
+            if self.use_history:
+                hist = self.histories(replay, idx)
+                next_row = torch.cat((obs2, action), dim=-1).unsqueeze(1)
+                next_hist = torch.cat((hist[:, 1:], next_row), dim=1)
+                z = self.encode(hist)
+                z2 = self.encode(next_hist)
+            else:
+                z = z2 = self.zero_z(len(idx))
             a2, logp2 = actor.sample(obs2, z2, beta)
             v2 = torch.minimum(*(q(obs2, a2, context, z2, beta) for q in self.targets))
             target = reward + cfg["gamma"] * (1 - terminated) * (v2 - self.alpha() * logp2)
@@ -332,7 +378,7 @@ class _Training:
         errors = np.empty(len(previous_steps), dtype=np.float32)
         for start in range(0, len(previous_steps), 512):
             previous = previous_steps[start:start + 512]
-            z = self.modules["encoder"](self.histories(replay, previous))
+            z = self.encode(self.histories(replay, previous) if self.use_history else previous)
             obs = replay.obs[previous]
             action = self.tensor(replay.action[previous])
             prediction = self.modules["forward_head"](
@@ -389,7 +435,7 @@ def _configuration(cfg):
 
 def _signature(task, seed, cfg):
     runtime = {"stop_after", "device", "eval_mode", "analysis_only", "trace", "code_sha",
-               "allow_preview", "preview_every"}
+               "allow_preview", "preview_every", "snapshot_every"}
     return {"task": task, "seed": seed, "cfg": {k: v for k, v in cfg.items() if k not in runtime}}
 
 
@@ -407,6 +453,16 @@ def train(job_dir, task, seed, cfg):
         raise ValueError("label encoder loss requires the probe term")
     if "detach_pred_grad" in cfg and not isinstance(cfg["detach_pred_grad"], bool):
         raise ValueError("detach_pred_grad must be a boolean")
+    for key in ("use_history", "critic_context"):
+        if key in cfg and not isinstance(cfg[key], bool):
+            raise ValueError(f"{key} must be a boolean")
+    if cfg.get("use_history", True) is False and cfg.get("detach_pred_grad"):
+        raise ValueError("use_history=False has no encoder gradient to detach")
+    if ("snapshot_every" in cfg and (isinstance(cfg["snapshot_every"], bool)
+                                     or not isinstance(cfg["snapshot_every"], int)
+                                     or cfg["snapshot_every"] < 1)):
+        raise ValueError("snapshot_every must be a positive integer")
+    snapshot_every = int(cfg.get("snapshot_every", 0))
     gate_train_probability = float(cfg.get("gate_train_probability", 0.0))
     gate_train_start = int(cfg.get("gate_train_start", 200_000))
     gate_train_calib_interval = int(cfg.get("gate_train_calib_interval", 50_000))
@@ -420,7 +476,7 @@ def train(job_dir, task, seed, cfg):
     ckpt = job / "ckpt"
     ckpt.mkdir(parents=True, exist_ok=True)
     final_path, state_path = ckpt / "final.pt", ckpt / "train_state.pt"
-    preview_path = ckpt / "preview.pt"
+    preview_path, snapshot_dir = ckpt / "preview.pt", ckpt / "snapshots"
     counts_path = job / "counters.json"
     progress, episode_log = job / "progress.jsonl", job / "train_episodes.jsonl"
     signature = _signature(task, seed, cfg)
@@ -602,10 +658,17 @@ def train(job_dir, task, seed, cfg):
                 _append_jsonl(progress, {
                     "step": step, "episode_return": last_return, "episode_length": last_length,
                     "beta": beta, "gain_on": gain is not None, "alpha": model.alpha().item(),
-                    "online_gate": online_gate,
+                    "online_gate": online_gate, "use_history": model.use_history,
+                    "critic_context": model.critic_context,
                     "sps": (step - start) / elapsed, "elapsed": prev_elapsed + elapsed,
                     **_float_metrics(**metrics),
                 })
+            if snapshot_every and step % snapshot_every == 0 and step < budget:
+                # Inference-only copy for learning curves. It is written before
+                # the resume state so an interruption between the two rewrites
+                # it from the same deterministic trajectory.
+                snapshot_dir.mkdir(exist_ok=True)
+                save_policy(snapshot_dir / f"snapshot_{step}.pt", step)
             state_due = step % int(cfg["save_interval"]) == 0 or step == stop
             if state_due:
                 save_state(step)
@@ -636,6 +699,7 @@ class SREvalAdapter:
         self.window = int(cfg["gate_window"])
         self._weights = _ema_weights(cfg)
         self.mode = cfg.get("eval_mode", "gated")
+        self.use_history = bool(cfg.get("use_history", True))
         if self.mode not in ("gated", "beta1", "betamin", "oracle_gate"):
             raise ValueError(f"unknown evaluation mode: {self.mode}")
         if self.mode == "oracle_gate" and not cfg.get("analysis_only", False):
@@ -672,6 +736,12 @@ class SREvalAdapter:
 
     def _tensor(self, array):
         return torch.as_tensor(array, dtype=torch.float32, device=self.device)
+
+    def _encode(self, history):
+        """z used by the actor and the forward head; zero without history."""
+        if not self.use_history:
+            return torch.zeros(len(history), self.modules["probe"].in_features, device=self.device)
+        return self.modules["encoder"](self._tensor(history))
 
     def reset_episodes(self, mask):
         mask = np.asarray(mask, dtype=bool)
@@ -728,7 +798,7 @@ class SREvalAdapter:
             beta = self._betas(ids).astype(np.float32, copy=False)
             self.beta[ids] = beta
             x = self._tensor(self._normalize_obs(obs[ids]))
-            z = self.modules["encoder"](self._tensor(self.history[ids]))
+            z = self._encode(self.history[ids])
             a = self.modules["actor"].deterministic(x, z, self._tensor(beta[:, None]))
             prediction = self.modules["forward_head"](torch.cat((x, a, z), dim=-1))
             actions[ids] = a.cpu().numpy()
@@ -748,11 +818,9 @@ class SREvalAdapter:
         return actions
 
 
-def load_eval_adapter(job_dir, task, seed, cfg):
-    ckpt_dir = Path(job_dir) / "ckpt"
-    checkpoint = ckpt_dir / "final.pt"
-    if not checkpoint.exists() and cfg.get("allow_preview", False):
-        checkpoint = ckpt_dir / "preview.pt"
+def load_adapter_file(checkpoint, task, seed, cfg):
+    """Frozen adapter from one inference-only file (final, preview or snapshot)."""
+    checkpoint = Path(checkpoint)
     payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
     if (payload["task"], payload["seed"]) != (task, seed):
         raise ValueError("SR-RMA checkpoint task or seed does not match evaluation")
@@ -768,3 +836,11 @@ def load_eval_adapter(job_dir, task, seed, cfg):
     delta_norm.load_state_dict(payload["delta_norm"])
     return SREvalAdapter(modules, model_cfg, obs_dim, act_dim, torch.device(model_cfg["device"]),
                          obs_norm, delta_norm, payload["gate_calib"])
+
+
+def load_eval_adapter(job_dir, task, seed, cfg):
+    ckpt_dir = Path(job_dir) / "ckpt"
+    checkpoint = ckpt_dir / "final.pt"
+    if not checkpoint.exists() and cfg.get("allow_preview", False):
+        checkpoint = ckpt_dir / "preview.pt"
+    return load_adapter_file(checkpoint, task, seed, cfg)
