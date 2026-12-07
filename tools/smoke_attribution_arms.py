@@ -35,14 +35,14 @@ ENV = dict(os.environ, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", OPENBLAS_NUM_TH
 # What the progress log of each arm must show once gradient updates have begun.
 EXPECT = {
     "attr_plain": dict(L_dyn=0.0, L_probe=0.0, beta=1.0, online_gate=False),
-    "attr_plain_pert": dict(L_dyn=0.0, L_probe=0.0, beta=1.0, online_gate=False),
+    "attr_plain_pert": dict(L_dyn=0.0, L_probe=0.0, beta=1.0, online_gate=False, gain_on="mixed"),
     "attr_nopert_nobeta": dict(L_dyn=0.0, L_probe=0.0, beta=1.0, online_gate=False),
     "attr_nohist": dict(L_probe=0.0, L_dyn="positive"),
     "attr_labelenc": dict(L_probe="positive", L_cons=0.0),
-    "attr_nopert": dict(L_probe="positive", gain_on="mixed"),
+    "attr_nopert": dict(L_probe="positive"),
     "attr_plain_beta": dict(L_probe=0.0, L_dyn=0.0),
     "attr_nopriv": dict(L_probe="positive"),
-    "attr_full_cpu": dict(L_probe="positive"),
+    "attr_full_cpu": dict(L_probe="positive", gain_on="mixed"),
 }
 
 
@@ -63,8 +63,9 @@ def check(arm, folder):
     for row in progress:
         if not np.isfinite([row[key] for key in ("L_dyn", "L_cons", "L_probe", "q_loss")]).all():
             raise ValueError(f"non-finite loss at step {row['step']}")
+    episodes = [row for row in rows(folder / "train_episodes.jsonl")]
     for key, expected in EXPECT[arm].items():
-        values = [row[key] for row in progress]
+        values = [row[key] for row in (episodes if key == "gain_on" else progress)]
         if expected == "positive":
             if not max(values) > 0:
                 raise ValueError(f"{key} never positive")
@@ -92,8 +93,10 @@ def smoke(arm, args):
     config.write_text(json.dumps(sr.read_json(ROOT / sr.ATTRIBUTION_RECIPE)["selected"][arm]) + "\n")
     base = [str(args.python), "-B", "-m", "mujoco_baselines.run.job", "sr_smoke", arm, TASK, str(SEED),
             "--grid", "dev", "--device", "cpu", "--config", str(config), "--output-root", str(folder)]
+    # stop at 6,200 of 9,000, resume from the checkpoint to 9,000, then score 160 episodes
     commands = [base + ["--budget", str(BUDGET), "--stop-after", str(STOP), "--train-only"],
-                base + ["--budget", str(BUDGET)]]
+                base + ["--budget", str(BUDGET), "--stop-after", str(BUDGET), "--train-only"],
+                base + ["--budget", str(BUDGET), "--eval-only", "--eval-mode", "gated"]]
     log = folder / "smoke.log"
     with log.open("w") as handle:
         for command in commands:

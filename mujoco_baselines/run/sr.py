@@ -412,13 +412,15 @@ def _validate(args, overrides, commit):
                          "sr_smoke and sr_dev use dev")
     if args.algo == RMA_PLUS_ALGO and args.protocol != RMA_PLUS_PROTOCOL:
         raise ValueError(f"{RMA_PLUS_ALGO} requires the {RMA_PLUS_PROTOCOL} protocol")
-    for family, protocol in ((tuple(ATTRIBUTION_CHANGES), ATTRIBUTION_PROTOCOL),
-                             (RMA_FIXED_ALGOS, RMA_FIXED_PROTOCOL),
-                             (tuple(ABLATION_MODES), (ABLATION_PROTOCOL, ABLATION_V2_PROTOCOL)),
-                             (RMA_PLUS_ALGO, (RMA_PLUS_PROTOCOL, RMA_PLUS_V2_PROTOCOL))):
-        if args.algo in family and args.protocol not in ((protocol,) if isinstance(protocol, str)
-                                                         else protocol):
-            raise ValueError(f"{args.algo} requires the {protocol if isinstance(protocol, str) else ' or '.join(protocol)} protocol")
+    if args.algo in ATTRIBUTION_CHANGES and args.protocol != ATTRIBUTION_PROTOCOL:
+        # A smoke run of an arm trains under sr_smoke with its committed overrides.
+        if (args.protocol != "sr_smoke" or not (
+                (args.train_only and args.stop_after is not None and args.budget is not None)
+                or (args.eval_only and args.eval_mode == "gated"))):
+            raise ValueError(f"{args.algo} requires the {ATTRIBUTION_PROTOCOL} protocol")
+        _validate_attribution_overrides(args.algo, overrides, commit)
+    if args.algo in RMA_FIXED_ALGOS and args.protocol != RMA_FIXED_PROTOCOL:
+        raise ValueError(f"{args.algo} requires the {RMA_FIXED_PROTOCOL} protocol")
     if args.algo == NO_BETA_ALGO and args.protocol != NO_BETA_PROTOCOL:
         if (args.protocol != "sr_smoke" or not args.train_only or args.stop_after is None
                 or args.budget is not None):
