@@ -241,12 +241,34 @@ def cmdline(pid):
         return []
 
 
+STAGE_MARKERS = ("mujoco_baselines.run.job", "prefetch_rma_phase1.py")
+
+
 def live_stages(root):
-    """{stage name: pid} recorded by an earlier scheduler whose process is still running."""
-    path = Path(root) / "launcher-pids.json"
+    """{stage name: pid} of this output root whose stage process is still running.
+
+    Both sources are read: the pids file of an earlier scheduler, and a scan
+    for phase-one processes (a scheduler that was replaced before it adopted
+    them leaves no other trace of them in that file).
+    """
+    root = Path(root)
+    path = root / "launcher-pids.json"
     recorded = read_json(path) if path.is_file() else {}
-    return {name: pid for name, pid in (recorded.get("stages") or {}).items()
-            if "mujoco_baselines.run.job" in cmdline(pid)}
+    live = {name: pid for name, pid in (recorded.get("stages") or {}).items()
+            if any(marker in cmdline(pid) for marker in STAGE_MARKERS)}
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        argv = cmdline(int(entry.name))
+        if "prefetch_rma_phase1.py" not in argv or str(root) not in argv:
+            continue
+        try:
+            job = (argv[argv.index("--algo") + 1], argv[argv.index("--task") + 1],
+                   argv[argv.index("--seed") + 1])
+        except ValueError:
+            continue
+        live[f"{job[0]}.{job[1]}.seed{job[2]}.prefetch"] = int(entry.name)
+    return live
 
 
 def adopt(unit, pid, root):

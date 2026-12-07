@@ -392,3 +392,27 @@ def test_prefetch_stages_rank_with_their_group_not_as_evaluations(tmp_path):
     ahead = L.unit_for(next(job for job in plan if job.priority == "device"), "train")
     assert L.rank(ahead, 0) < L.rank(gate, 1) < L.rank(behind, 2) < L.rank(rest, 3)
     assert L.group_rank(rest) > L.group_rank(behind) and L.group_rank(gate) == L.GROUP_INDEX["rma"]
+
+
+def test_phase_one_processes_are_adopted_even_without_a_pid_file(tmp_path, monkeypatch):
+    """A scheduler replaced before it adopted its phase-one stages leaves them running."""
+    args = launcher(tmp_path, priorities="rma", max_cpu=1)
+    args.selection_file = tmp_path / "selection.json"
+    args.selection_file.write_text("{}")  # phase two may start once phase one is trained
+    jobs = L.formal_plan(args)[:3]
+    orphan = subprocess.Popen(  # started by the earlier scheduler, absent from its pid file
+        [sys.executable, "-c", "import time; time.sleep(14)", "prefetch_rma_phase1.py",
+         "--output-root", str(tmp_path), "--algo", jobs[0].algo, "--task", jobs[0].task,
+         "--seed", str(jobs[0].seed)])
+    try:
+        (tmp_path / "launcher-pids.json").write_text(json.dumps({"stages": {}}))
+        assert L.live_stages(tmp_path) == {f"{jobs[0].key}.prefetch": orphan.pid}
+        calls = []
+        execute, spawn = fake_tools(set(), calls)
+        monkeypatch.setattr(L, "execute", execute)
+        monkeypatch.setattr(L, "spawn", spawn)
+        assert L.schedule(args, jobs) == 1  # the sleeper ends without an expert: one failure
+    finally:
+        orphan.kill()
+    started = [call for call in calls if call[3] == "prefetch"]
+    assert [call[:3] for call in started] == [(job.algo, job.task, job.seed) for job in jobs[1:]]
