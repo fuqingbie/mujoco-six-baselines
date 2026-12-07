@@ -50,6 +50,7 @@ import statistics
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -192,6 +193,81 @@ class Stage:
         code = self.proc.wait()
         self.handle.close()
         return code
+
+
+class Adopted:
+    """A stage process started by an earlier scheduler, watched through /proc."""
+
+    def __init__(self, pid):
+        self.pid = pid
+
+    def wait(self):
+        while process_exists(self.pid):  # a zombie counts as exited: its parent may never reap it
+            time.sleep(15)
+        return None  # its exit status is unknown; the receipts decide
+
+
+def process_exists(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().split(") ")[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return False
+
+
+def cmdline(pid):
+    try:
+        return Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+    except OSError:
+        return []
+
+
+def live_stages(root):
+    """{stage name: pid} recorded by an earlier scheduler whose process is still running."""
+    path = Path(root) / "launcher-pids.json"
+    recorded = read_json(path) if path.is_file() else {}
+    return {name: pid for name, pid in (recorded.get("stages") or {}).items()
+            if "mujoco_baselines.run.job" in cmdline(pid)}
+
+
+def adopt(unit, pid, root):
+    """Attach to a running stage: its state comes from the process, its history from the log."""
+    job, kind = unit["job"], unit["kind"]
+    stage = Stage(Adopted(pid), SimpleNamespace(close=lambda: None), None)
+    try:
+        stage.state = "parked" if Path(f"/proc/{pid}/stat").read_text().split(") ")[1].split()[0] == "T" \
+            else "active"
+    except (OSError, IndexError):
+        pass
+    visible = next((item.split("=", 1)[1] for item in Path(f"/proc/{pid}/environ").read_bytes().
+                    decode(errors="replace").split("\0") if item.startswith("CUDA_VISIBLE_DEVICES=")), "")
+    unit["device"] = visible if visible else "cpu"
+    if kind == "train":  # unknown history: the training time logged so far stands for its share
+        try:
+            rows = [json.loads(line) for line in
+                    (job.directory(root) / "progress.jsonl").read_text().splitlines()[-5:]]
+            stage.active_time = max((row.get("elapsed", 0.0) for row in rows), default=0.0)
+        except (OSError, ValueError, AttributeError):
+            pass
+    unit["stage"], unit["adopted"] = stage, True
+    return unit
+
+
+def watch_unit(args, unit):
+    """Wait for an adopted stage, then judge it by its receipts."""
+    job = unit["job"]
+    unit["stage"].wait()
+    try:
+        if unit["kind"] == "dev":
+            validate(args, job, "dev")
+        elif unit["kind"] == "train":
+            validate(args, job, "train")
+        else:
+            for mode in unit["modes"]:
+                if not evaluated(job, args.output_root, mode):
+                    raise ValueError(f"evaluation {mode} left no DONE receipt")
+        return dict(ok=True, unit=unit, parked_time=0.0)
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        return dict(ok=False, unit=unit, error=f"{type(err).__name__}: {err}")
 
 
 def spawn(args, cmd, device, name):
@@ -516,9 +592,11 @@ def run_unit(args, unit):
         for mode in unit["modes"]:
             if evaluated(job, args.output_root, mode):
                 continue
-            code, log = execute(args, command(args, job, "eval", mode), "cpu", f"{job.key}.eval.{mode}")
+            stage = spawn(args, command(args, job, "eval", mode), "cpu", f"{job.key}.eval.{mode}")
+            unit["stage"] = stage
+            code = stage.wait()
             if code:
-                raise ValueError(f"evaluation {mode} exited {code}; see {log}")
+                raise ValueError(f"evaluation {mode} exited {code}; see {stage.log}")
             validate(args, job, "eval", mode)
         return dict(ok=True, unit=unit)
     except (OSError, ValueError, KeyError, TypeError) as err:
@@ -561,17 +639,31 @@ def active_count(running):
 def schedule(args, jobs):
     pending, running, failures = [], {}, []
     counter = itertools.count()
-    stale = alive(list(read_json(args.output_root / "launcher-pids.json")["stages"].values())) if (
-        args.output_root / "launcher-pids.json").is_file() else []
-    if stale:
-        raise ValueError(f"stages of an earlier scheduler are still running (pids {stale}); "
-                         "resume (SIGCONT) and stop or wait for them before restarting")
+    root = args.output_root
     for job in jobs:
-        for unit in initial_units(job, args.output_root):
+        for unit in initial_units(job, root):
             heapq.heappush(pending, (rank(unit, next(counter)), next(counter), unit))
     started, finished, rotated = time.monotonic(), 0, time.monotonic()
-    print(f"{len(jobs)} job(s); {len(pending)} stage(s) to run", flush=True)
     with ThreadPoolExecutor(max_workers=1024) as pool:
+        # Stages started by an earlier scheduler of this output root keep running
+        # untouched: the new scheduler adopts them and reads their receipts.
+        by_key, adopted = {job.key: job for job in jobs}, set()
+        for name, pid in live_stages(root).items():
+            key, kind = name.rsplit(".", 1)
+            if key not in by_key:
+                raise ValueError(f"stage {name} (pid {pid}) is still running but its job is not "
+                                 "in this plan; include that group or stop the stage")
+            job = by_key[key]
+            if kind == "train" and (trained(job, root)
+                                    or not (job.directory(root) / "config.json").is_file()):
+                continue  # finishing right now, or stopped before it created its folder
+            modes = [mode for mode in job.modes if not evaluated(job, root, mode)]
+            unit = adopt(unit_for(job, kind, modes), pid, root)
+            running[pool.submit(watch_unit, args, unit)] = unit
+            adopted.add(key)
+        pending = [item for item in pending if item[2]["job"].key not in adopted]
+        print(f"{len(jobs)} job(s); {len(pending)} stage(s) to run; {len(running)} running "
+              "stage(s) adopted from an earlier scheduler", flush=True)
         while pending or running:
             max_cpu, slots, share = control(args)
             # Parked jobs take turns with running ones so that a group larger than
@@ -729,6 +821,7 @@ def parse_slots(value):
 
 
 def main(argv=None) -> int:
+    global ROOT
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("mode", choices=("rma-dev", "pilot", "formal"))
@@ -742,12 +835,18 @@ def main(argv=None) -> int:
                         help="training device of the groups marked 'later'")
     parser.add_argument("--priorities", help="comma-separated group labels to include")
     parser.add_argument("--selection-file", type=Path)
+    parser.add_argument("--code-root", type=Path, default=ROOT,
+                        help="checkout whose jobs run (default: the repository of this tool). The "
+                             "tool itself may live in a newer checkout: formal jobs must start "
+                             "from the commit their tag points at.")
     parser.add_argument("--share", type=int, default=0,
                         help="training jobs that may be started parked, above the CPU limit")
     parser.add_argument("--slice-minutes", type=float, default=30.0,
                         help="how long a parked job waits before it takes its turn")
     args = parser.parse_args(argv)
     args.python, args.output_root = args.python.absolute(), args.output_root.resolve()
+    ROOT = args.code_root.resolve()
+    sys.path.insert(0, str(ROOT))  # lazy imports read the frozen package and its recipes
     if args.output_root.is_relative_to(ROOT) or ROOT.is_relative_to(args.output_root):
         raise ValueError("choose an output directory outside the code checkout")
     if not args.python.is_file():

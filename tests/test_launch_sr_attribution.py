@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 import time
 from types import SimpleNamespace
@@ -192,3 +193,48 @@ def test_stage_park_and_resume_only_touch_its_own_process():
     stage.resume()
     assert stage.state == "active" and stage.served() >= 0.0
     assert stage.wait() == 0
+
+
+def test_running_stages_of_an_earlier_scheduler_are_adopted(tmp_path, monkeypatch):
+    """A restarted scheduler attaches to live stages instead of starting them twice."""
+    args = launcher(tmp_path, max_cpu=2)
+    jobs = L.formal_plan(args)[:2]
+    folder = jobs[0].directory(tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "config.json").write_text(json.dumps({"device": "cpu"}))
+    sleeper = subprocess.Popen(  # stands in for a training process of an earlier scheduler
+        [sys.executable, "-c", "import time; time.sleep(4)", "-m", "mujoco_baselines.run.job",
+         "sr_attribution", jobs[0].algo, jobs[0].task, str(jobs[0].seed)])
+    try:
+        (tmp_path / "launcher-pids.json").write_text(json.dumps(
+            {"launcher": None, "stages": {f"{jobs[0].key}.train": sleeper.pid}}))
+        assert L.live_stages(tmp_path) == {f"{jobs[0].key}.train": sleeper.pid}
+        calls = []
+        execute, spawn = fake_tools(set(), calls)
+        monkeypatch.setattr(L, "execute", execute)
+        monkeypatch.setattr(L, "spawn", spawn)
+        assert L.schedule(args, jobs) == 1  # the sleeper ends without a receipt: one failure
+    finally:
+        sleeper.kill()
+    started = [call for call in calls if call[3] == "train"]
+    assert [call[:3] for call in started] == [(jobs[1].algo, jobs[1].task, jobs[1].seed)]
+    failures = [json.loads(line) for line in (tmp_path / "launcher-failures.jsonl").read_text().splitlines()]
+    assert [row["job"] for row in failures] == [jobs[0].key]
+    assert L.live_stages(tmp_path) == {}  # the pid is gone: nothing is adopted twice
+
+
+def test_a_live_stage_outside_the_plan_is_refused(tmp_path, monkeypatch):
+    args = launcher(tmp_path)
+    jobs = L.formal_plan(args)[:1]
+    folder = jobs[0].directory(tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "config.json").write_text("{}")
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)",
+                                "mujoco_baselines.run.job"])
+    try:
+        (tmp_path / "launcher-pids.json").write_text(json.dumps(
+            {"stages": {"attr_plain.hopper.seed1.train": sleeper.pid}}))
+        with pytest.raises(ValueError, match="not in this plan"):
+            L.schedule(args, jobs)
+    finally:
+        sleeper.kill()
