@@ -134,7 +134,9 @@ def command(args, job, stage, mode=None, pilot=None):
     if job.selection is not None:
         tail += ["--selection-file", str(job.selection)]
     if stage == "train":
-        return base + [job.protocol, *key, "--grid", "test", "--device", job.device, "--train-only", *tail]
+        # a formal run is tied to its primary evaluation rule even when it only trains
+        return base + [job.protocol, *key, "--grid", "test", "--device", job.device,
+                       "--eval-mode", job.modes[0], "--train-only", *tail]
     return base + [job.protocol, *key, "--grid", "test", "--device", "cpu", "--eval-only",
                    "--eval-mode", mode, *tail]
 
