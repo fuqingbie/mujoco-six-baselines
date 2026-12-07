@@ -401,9 +401,10 @@ def test_phase_one_processes_are_adopted_even_without_a_pid_file(tmp_path, monke
     args.selection_file.write_text("{}")  # phase two may start once phase one is trained
     jobs = L.formal_plan(args)[:3]
     orphan = subprocess.Popen(  # started by the earlier scheduler, absent from its pid file
-        [sys.executable, "-c", "import time; time.sleep(14)", "prefetch_rma_phase1.py",
-         "--output-root", str(tmp_path), "--algo", jobs[0].algo, "--task", jobs[0].task,
-         "--seed", str(jobs[0].seed)])
+        [sys.executable, "-c", "import time; time.sleep(14)",
+         "/somewhere/else/tools/prefetch_rma_phase1.py",  # a full path, as the scheduler starts it
+         "--code-root", "/somewhere/frozen", "--output-root", str(tmp_path),
+         "--algo", jobs[0].algo, "--task", jobs[0].task, "--seed", str(jobs[0].seed)])
     try:
         (tmp_path / "launcher-pids.json").write_text(json.dumps({"stages": {}}))
         assert L.live_stages(tmp_path) == {f"{jobs[0].key}.prefetch": orphan.pid}

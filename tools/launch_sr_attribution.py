@@ -244,6 +244,15 @@ def cmdline(pid):
 STAGE_MARKERS = ("mujoco_baselines.run.job", "prefetch_rma_phase1.py")
 
 
+def is_stage(argv):
+    """True for the command line of a training, evaluation or phase-one stage process."""
+    return any(marker in argument for argument in argv for marker in STAGE_MARKERS)
+
+
+def is_prefetch(argv):
+    return any("prefetch_rma_phase1.py" in argument for argument in argv)
+
+
 def live_stages(root):
     """{stage name: pid} of this output root whose stage process is still running.
 
@@ -255,12 +264,12 @@ def live_stages(root):
     path = root / "launcher-pids.json"
     recorded = read_json(path) if path.is_file() else {}
     live = {name: pid for name, pid in (recorded.get("stages") or {}).items()
-            if any(marker in cmdline(pid) for marker in STAGE_MARKERS)}
+            if is_stage(cmdline(pid))}
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
             continue
         argv = cmdline(int(entry.name))
-        if "prefetch_rma_phase1.py" not in argv or str(root) not in argv:
+        if not is_prefetch(argv) or str(root) not in argv:
             continue
         try:
             job = (argv[argv.index("--algo") + 1], argv[argv.index("--task") + 1],
