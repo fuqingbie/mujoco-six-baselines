@@ -102,6 +102,8 @@ class Job:
 
     @property
     def key(self):
+        if self.protocol == "sr_dev":  # several candidates share an algorithm name
+            return f"{self.algo}.{self.config.stem}.{self.task}.seed{self.seed}"
         return f"{self.algo}.{self.task}.seed{self.seed}"
 
     def directory(self, root):
