@@ -188,12 +188,13 @@ def main(argv=None) -> int:
     parser.add_argument("--algo")
     parser.add_argument("--tasks", nargs="+")
     parser.add_argument("--seeds", nargs="+", type=int)
-    parser.add_argument("--output-root", type=Path, required=True)
+    parser.add_argument("--output-root", type=Path)
     parser.add_argument("--workers", type=int, default=1)
-    parser.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
     if args.worker:
         return worker(args.worker)
+    if args.output_root is None:
+        parser.error("--output-root is required")
     if args.plan_file is not None:
         requests = read_json(args.plan_file)
     elif args.source_root is not None:
