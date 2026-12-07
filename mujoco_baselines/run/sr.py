@@ -386,6 +386,9 @@ def parser():
     p.add_argument("--gate-file", type=Path, help="selection and G1/G2 receipt for sr_final")
     p.add_argument("--selection-file", type=Path,
                    help=f"DEV selection receipt for {RMA_FIXED_PROTOCOL}")
+    p.add_argument("--snapshot-every", type=int,
+                   help="SR-RMA only: write an inference-only snapshot every N training steps "
+                        "(a runtime key: it does not change the configuration hash or the training)")
     p.add_argument("--trace", action="store_true", help="record the first three episodes per cell")
     return p
 
@@ -590,6 +593,10 @@ def run(args):
         if args.protocol == "sr_smoke":
             cfg["allow_preview"] = True
     cfg["code_sha"] = commit
+    if args.snapshot_every is not None:
+        if args.snapshot_every < 1 or not args.algo.startswith(("sr_", "attr_")):
+            raise ValueError("--snapshot-every is a positive step count for SR-RMA arms")
+        cfg["snapshot_every"] = args.snapshot_every  # runtime key: absent from the signature
 
     with locked(job_dir / ".job.lock", wait=False):
         try:

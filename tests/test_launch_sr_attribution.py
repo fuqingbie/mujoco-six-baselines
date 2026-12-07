@@ -74,7 +74,7 @@ def launcher(tmp_path, **extra):
     args = SimpleNamespace(
         python=Path(sys.executable), output_root=tmp_path, commit="f" * 40, max_cpu=3, slots={},
         later_device="cpu", priorities="P0", selection_file=None, run=True, share=0,
-        slice_minutes=30.0)
+        slice_minutes=30.0, snapshot_every=500_000)
     for key, value in extra.items():
         setattr(args, key, value)
     return args
@@ -266,3 +266,13 @@ def test_a_more_urgent_group_parks_a_lower_priority_training_job(tmp_path, monke
     states = [json.loads(line)["state"] for line in
               (tmp_path / "launcher-state.jsonl").read_text().splitlines()]
     assert "PARKED" in states and states.count("RESUMED") >= 1
+
+
+def test_training_stages_leave_snapshots_for_sr_arms_only(tmp_path):
+    args = launcher(tmp_path)
+    plan = L.formal_plan(launcher(tmp_path, priorities="P0,rma", selection_file=tmp_path / "s.json"))
+    for job in plan:
+        command = L.command(args, job, "train")
+        assert ("--snapshot-every" in command) == job.algo.startswith(("sr_", "attr_"))
+    fixed = L.formal_plan(launcher(tmp_path, priorities="rma", selection_file=tmp_path / "s.json"))
+    assert not any("--snapshot-every" in L.command(args, job, "train") for job in fixed)

@@ -135,9 +135,12 @@ def command(args, job, stage, mode=None, pilot=None):
     if job.selection is not None:
         tail += ["--selection-file", str(job.selection)]
     if stage == "train":
-        # a formal run is tied to its primary evaluation rule even when it only trains
+        # a formal run is tied to its primary evaluation rule even when it only trains;
+        # SR-RMA arms also leave inference-only snapshots for the learning curves
+        snapshots = ["--snapshot-every", str(args.snapshot_every)] if (
+            args.snapshot_every and job.algo.startswith(("sr_", "attr_"))) else []
         return base + [job.protocol, *key, "--grid", "test", "--device", job.device,
-                       "--eval-mode", job.modes[0], "--train-only", *tail]
+                       "--eval-mode", job.modes[0], "--train-only", *snapshots, *tail]
     return base + [job.protocol, *key, "--grid", "test", "--device", "cpu", "--eval-only",
                    "--eval-mode", mode, *tail]
 
@@ -861,6 +864,8 @@ def main(argv=None) -> int:
                         help="training jobs that may be started parked, above the CPU limit")
     parser.add_argument("--slice-minutes", type=float, default=30.0,
                         help="how long a parked job waits before it takes its turn")
+    parser.add_argument("--snapshot-every", type=int, default=500_000,
+                        help="inference-only snapshot interval of SR-RMA training stages; 0 disables")
     args = parser.parse_args(argv)
     args.python, args.output_root = args.python.absolute(), args.output_root.resolve()
     ROOT = args.code_root.resolve()

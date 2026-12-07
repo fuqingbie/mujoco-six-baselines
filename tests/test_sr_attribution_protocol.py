@@ -208,3 +208,20 @@ def test_development_rma_accepts_the_normalized_context(frozen, monkeypatch):
     assert (cfg["context_norm"], cfg["batch_size"], cfg["obs_norm"], cfg["adapter_lr"]) == (
         True, 256, True, 0.001)
     assert sr.config_digest(cfg) != sr.config_digest(dict(cfg, context_norm=False))
+
+
+def test_snapshot_interval_is_a_runtime_key(tmp_path, frozen, monkeypatch):
+    root, _, _ = frozen
+    received = []
+    monkeypatch.setattr(sr, "_run_locked", lambda *args: received.append(args) or 0)
+    plain = arguments(root, sr.ATTRIBUTION_PROTOCOL, "attr_nopert")
+    snapshotted = arguments(root, sr.ATTRIBUTION_PROTOCOL, "attr_nopert", extra=("--snapshot-every", "500000"))
+    sr.run(plain)
+    sr.run(snapshotted)
+    (without, with_snapshots) = (call[3] for call in received)
+    assert "snapshot_every" not in without and with_snapshots["snapshot_every"] == 500_000
+    assert received[0][4] == received[1][4]  # the configuration hash handed to the job is the same
+    from mujoco_baselines.algos import sr_rma
+    assert sr_rma._signature("hopper", 0, without) == sr_rma._signature("hopper", 0, with_snapshots)
+    with pytest.raises(ValueError, match="positive step count"):
+        sr.run(arguments(root, sr.ATTRIBUTION_PROTOCOL, "attr_nopert", extra=("--snapshot-every", "0")))
