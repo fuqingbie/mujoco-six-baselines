@@ -12,8 +12,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import launch_sr_attribution as L  # noqa: E402
 
 
+class FakeProcess:
+    pid = None  # no signal is ever sent for a fake stage
+
+    def __init__(self, code):
+        self.code = code
+
+    def wait(self):
+        return self.code
+
+
+def fake_tools(failures, calls):
+    """Stands in for real stages: writes the receipts the scheduler validates."""
+    execute = fake_execute(failures, calls)
+
+    def spawn(args, cmd, device, name):
+        code, log = execute(args, cmd, device, name)
+        return L.Stage(FakeProcess(code), SimpleNamespace(close=lambda: None), log)
+
+    return execute, spawn
+
+
 def fake_execute(failures, calls):
-    """Stand-in for a real stage: writes the receipts the scheduler validates."""
 
     def run(args, cmd, device, name):
         protocol, algo, task, seed = cmd[4], cmd[5], cmd[6], int(cmd[7])
@@ -49,8 +69,9 @@ def fake_execute(failures, calls):
 
 def launcher(tmp_path, **extra):
     args = SimpleNamespace(
-        python=Path(sys.executable), output_root=tmp_path, commit="f" * 40, max_cpu=3,
-        slots={}, later_device="cpu", priorities="P0", selection_file=None, run=True)
+        python=Path(sys.executable), output_root=tmp_path, commit="f" * 40, max_cpu=3, slots={},
+        later_device="cpu", priorities="P0", selection_file=None, run=True, share=0,
+        slice_minutes=30.0)
     for key, value in extra.items():
         setattr(args, key, value)
     return args
@@ -81,7 +102,9 @@ def test_scheduler_trains_then_evaluates_and_isolates_a_failure(tmp_path, monkey
     failed = jobs[1]
     failing = (failed.algo, failed.task, failed.seed, "train")
     calls = []
-    monkeypatch.setattr(L, "execute", fake_execute({failing}, calls))
+    execute, spawn = fake_tools({failing}, calls)
+    monkeypatch.setattr(L, "execute", execute)
+    monkeypatch.setattr(L, "spawn", spawn)
     assert L.schedule(args, jobs) == 1
     assert not (failed.directory(tmp_path) / "trained.json").exists()
     for job in jobs[:1] + jobs[2:]:
@@ -99,7 +122,9 @@ def test_scheduler_trains_then_evaluates_and_isolates_a_failure(tmp_path, monkey
 def test_trained_but_unscored_job_only_needs_its_evaluations(tmp_path, monkeypatch):
     args = launcher(tmp_path)
     jobs = L.formal_plan(args)[:3]
-    monkeypatch.setattr(L, "execute", fake_execute(set(), []))
+    execute, spawn = fake_tools(set(), [])
+    monkeypatch.setattr(L, "execute", execute)
+    monkeypatch.setattr(L, "spawn", spawn)
     for job in jobs:
         L.run_unit(args, L.unit_for(job, "train"))
         L.run_unit(args, L.unit_for(job, "eval", job.modes))
@@ -130,3 +155,38 @@ def test_pilot_estimators_and_slot_parsing():
     for bad in ("a=1", "0=0", "0=4,0=1", "0=4,x=2"):
         with pytest.raises(Exception):
             L.parse_slots(bad)
+
+
+def test_parked_jobs_take_turns_above_the_cpu_limit(tmp_path, monkeypatch):
+    args = launcher(tmp_path, max_cpu=2)
+    args.share, args.slice_minutes = 4, 0.0  # rotate at every tick
+    jobs = L.formal_plan(args)[:5]
+    calls = []
+    execute, spawn = fake_tools(set(), calls)
+    monkeypatch.setattr(L, "execute", execute)
+    monkeypatch.setattr(L, "spawn", spawn)
+    seen = {}
+    original = L.Stage.park
+
+    def park(self):
+        seen[id(self)] = seen.get(id(self), 0) + 1
+        original(self)
+
+    monkeypatch.setattr(L.Stage, "park", park)
+    assert L.schedule(args, jobs) == 0
+    assert all(L.trained(job, tmp_path) for job in jobs)
+    assert len(seen) >= 1  # at least one training stage was parked above the limit of two
+    assert (tmp_path / "launcher-pids.json").is_file()
+    states = [json.loads(line) for line in (tmp_path / "launcher-state.jsonl").read_text().splitlines()]
+    assert any(row["state"] == "RESUMED" for row in states)
+    # a dead scheduler leaves nothing behind: the recorded pids are gone
+    assert L.alive(list(json.loads((tmp_path / "launcher-pids.json").read_text())["stages"].values())) == []
+
+
+def test_stage_park_and_resume_only_touch_its_own_process():
+    stage = L.Stage(SimpleNamespace(pid=None, wait=lambda: 0), SimpleNamespace(close=lambda: None), None)
+    stage.park()
+    assert stage.state == "parked"  # no signal without a real pid
+    stage.resume()
+    assert stage.state == "active" and stage.served() >= 0.0
+    assert stage.wait() == 0

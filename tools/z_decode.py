@@ -228,7 +228,7 @@ def main(argv=None) -> int:
             path.write_text(json.dumps(item))
             futures[pool.submit(launch, path, logs / f"{item['algo']}.{item['task']}.seed{item['seed']}.log")] = item
         for future in as_completed(futures):
-            if future.result().returncode:
+            if future.result():
                 failed.append(futures[future])
     rows = [read_json(path) for path in out.glob("*/*/seed*/z_decode.json")]
     with locked(out / ".z-decode.lock"):

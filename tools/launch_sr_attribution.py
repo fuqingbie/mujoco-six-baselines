@@ -22,8 +22,13 @@ Conventions
   * Evaluations run on the CPU and are dispatched before new training jobs.
   * An arm trains on one device class only (CPU or CUDA).  A restart that asks
     for another class once the arm has started is refused for that arm.
+  * --share N lets the leading group start up to N training jobs more than
+    the CPU limit.  The extra jobs are parked with SIGSTOP and take turns with
+    running ones every --slice-minutes, so a group larger than the limit
+    progresses evenly instead of leaving a long tail.  Parking changes only
+    wall-clock time: no step is lost and no checkpoint is resumed.
   * OUT/launcher-control.json overrides the limits without a restart:
-    {"max_cpu": 40, "gpu_slots": {"0": 4, "1": 4}}.
+    {"max_cpu": 40, "share": 4, "gpu_slots": {"0": 4, "1": 4}}.
 """
 from __future__ import annotations
 
@@ -40,6 +45,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import statistics
 import subprocess
 import sys
@@ -150,6 +156,52 @@ def execute(args, cmd, device, name):
         code = subprocess.run(cmd, cwd=ROOT, env=environment(device), stdout=handle,
                               stderr=subprocess.STDOUT).returncode
     return code, path
+
+
+class Stage:
+    """One running stage process.  A training stage can be parked and resumed."""
+
+    def __init__(self, proc, handle, log, parked=False):
+        self.proc, self.handle, self.log = proc, handle, log
+        self.pid = proc.pid
+        self.state = "parked" if parked else "active"
+        self.active_since, self.active_time = time.monotonic(), 0.0
+
+    def _signal(self, number):
+        if self.pid is not None:
+            os.kill(self.pid, number)
+
+    def park(self):
+        if self.state == "active":
+            self.active_time += time.monotonic() - self.active_since
+            self._signal(signal.SIGSTOP)
+            self.state = "parked"
+
+    def resume(self):
+        if self.state == "parked":
+            self._signal(signal.SIGCONT)
+            self.active_since, self.state = time.monotonic(), "active"
+
+    def served(self):
+        return self.active_time + (time.monotonic() - self.active_since
+                                   if self.state == "active" else 0.0)
+
+    def wait(self):
+        code = self.proc.wait()
+        self.handle.close()
+        return code
+
+
+def spawn(args, cmd, device, name):
+    """Start one stage in the background; return its Stage."""
+    logs = args.output_root / "launcher-logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    path = logs / f"{name}.log"
+    handle = path.open("a")
+    handle.write(f"\n$ {stamp()} CUDA_VISIBLE_DEVICES={device!r} {shlex.join(cmd)}\n")
+    handle.flush()
+    return Stage(subprocess.Popen(cmd, cwd=ROOT, env=environment(device), stdout=handle,
+                                  stderr=subprocess.STDOUT, start_new_session=True), handle, path)
 
 
 # --------------------------------------------------------------------------- #
@@ -263,12 +315,14 @@ def cgroup_cores(window=2.0):
 def control(args):
     """Current limits: command line, overridden by launcher-control.json in the output root."""
     path = args.output_root / "launcher-control.json"
-    max_cpu, slots = args.max_cpu, dict(args.slots)
+    max_cpu, slots, share = args.max_cpu, dict(args.slots), args.share
     if path.is_file():
         row = read_json(path)
         max_cpu = row.get("max_cpu", max_cpu)
-        slots = {str(k): int(v) for k, v in row["gpu_slots"].items()} if row.get("gpu_slots") else slots
-    return max_cpu, slots
+        share = int(row.get("share", share))
+        slots = ({str(k): int(v) for k, v in row["gpu_slots"].items()} if row.get("gpu_slots")
+                 else slots)
+    return max_cpu, slots, share
 
 
 def cpu_limit(args, mine):
@@ -442,11 +496,15 @@ def run_unit(args, unit):
         if unit["kind"] == "train":
             if conflict := device_conflict(args, job):
                 raise ValueError(f"{job.algo} already trains on another device class: {conflict}")
-            code, log = execute(args, command(args, job, "train"), unit["device"], f"{job.key}.train")
+            stage = spawn(args, command(args, job, "train"), unit["device"], f"{job.key}.train")
+            if unit.get("park_first"):
+                stage.park()
+            unit["stage"] = stage  # the scheduler parks and resumes through this handle
+            code = stage.wait()
             if code:
-                raise ValueError(f"training exited {code}; see {log}")
+                raise ValueError(f"training exited {code}; see {stage.log}")
             validate(args, job, "train")
-            return dict(ok=True, unit=unit)
+            return dict(ok=True, unit=unit, parked_time=stage.active_time)
         if unit["kind"] == "dev":
             code, log = execute(args, command(args, job, "train"), "cpu", f"{job.key}.dev")
             if code:
@@ -470,38 +528,100 @@ def note(args, row):
         handle.write(json.dumps(dict(time=stamp(), **row), sort_keys=True, default=str) + "\n")
 
 
+def alive(pids):
+    return [pid for pid in pids if pid and pid != os.getpid() and Path(f"/proc/{pid}").exists()]
+
+
+def record_pids(args, running):
+    """PIDs of the stages this scheduler started, for monitoring and cleanup after a crash."""
+    rows = {f"{unit['job'].key}.{unit['kind']}": unit["stage"].pid for unit in running.values()
+            if unit.get("stage") is not None and unit["stage"].pid is not None}
+    path = args.output_root / "launcher-pids.json"
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(dict(launcher=os.getpid(), stages=rows), indent=1) + "\n")
+    tmp.replace(path)
+
+
 def schedule(args, jobs):
     pending, running, failures = [], {}, []
     counter = itertools.count()
+    stale = alive(list(read_json(args.output_root / "launcher-pids.json")["stages"].values())) if (
+        args.output_root / "launcher-pids.json").is_file() else []
+    if stale:
+        raise ValueError(f"stages of an earlier scheduler are still running (pids {stale}); "
+                         "resume (SIGCONT) and stop or wait for them before restarting")
     for job in jobs:
         for unit in initial_units(job, args.output_root):
             heapq.heappush(pending, (rank(unit, next(counter)), next(counter), unit))
-    started, finished = time.monotonic(), 0
+    started, finished, rotated = time.monotonic(), 0, time.monotonic()
     print(f"{len(jobs)} job(s); {len(pending)} stage(s) to run", flush=True)
     with ThreadPoolExecutor(max_workers=1024) as pool:
         while pending or running:
-            max_cpu, slots = control(args)
+            max_cpu, slots, share = control(args)
+            # Parked jobs take turns with running ones so that a group larger than
+            # the CPU limit progresses evenly.
+            parked = [unit for unit in running.values() if unit.get("stage") is not None
+                      and unit["stage"].state == "parked"]
+            if parked and time.monotonic() - rotated >= args.slice_minutes * 60:
+                for unit in sorted(parked, key=lambda item: item["stage"].served()):
+                    donors = [other for other in running.values() if other.get("stage") is not None
+                              and other["stage"].state == "active"
+                              and other["job"].priority == unit["job"].priority]
+                    if donors:
+                        donor = max(donors, key=lambda item: item["stage"].served())
+                        donor["stage"].park()
+                        unit["stage"].resume()
+                        note(args, dict(job=unit["job"].key, kind="train", state="RESUMED",
+                                        parked_for_job=donor["job"].key))
+                        print(f"ROTATE resume {unit['job'].key}, park {donor['job'].key} {stamp()}",
+                              flush=True)
+                rotated = time.monotonic()
+                record_pids(args, running)
+            active = sum(1 for unit in running.values() if unit.get("stage") is None
+                         or unit["stage"].state == "active")
             gpu_used = collections.Counter(unit["device"] for unit in running.values()
                                           if unit["device"] != "cpu")
             blocked = []
-            while pending and len(running) < max_cpu:
-                priority, order, unit = heapq.heappop(pending)
+            while pending:
+                priority, order, unit = pending[0]
                 device = unit["device"]
+                evaluation = unit["kind"] == "eval"
                 if device != "cpu":  # CUDA job: needs a slot on one of the configured GPUs
                     free = [name for name, count in slots.items() if gpu_used[name] < count]
                     if not free:
+                        heapq.heappop(pending)
                         blocked.append((priority, order, unit))
                         continue
                     device = min(free, key=lambda name: gpu_used[name])
+                elif active >= max_cpu:
+                    trains = [other for other in running.values() if other.get("stage") is not None
+                              and other["stage"].state == "active"]
+                    if evaluation and trains:  # a finished job is scored before a new one starts
+                        max(trains, key=lambda item: item["stage"].served())["stage"].park()
+                        active -= 1
+                    elif (not evaluation and share and len(parked) < share and device == "cpu"
+                          and not any(u["kind"] == "eval" for _, _, u in pending)):
+                        heapq.heappop(pending)  # over the limit: start it parked
+                        unit = dict(unit, park_first=True)
+                        running[pool.submit(run_unit, args, unit)] = unit
+                        parked.append(unit)
+                        print(f"PARK-START {unit['job'].key} (over the limit of {max_cpu}) {stamp()}",
+                              flush=True)
+                        continue
+                    else:
+                        break
+                heapq.heappop(pending)
                 unit = dict(unit, device=device)
                 running[pool.submit(run_unit, args, unit)] = unit
+                active += 1
                 if device != "cpu":
                     gpu_used[device] += 1
-                print(f"START {unit['job'].key} {unit['kind']} {device} ({len(running)} running, "
-                      f"limit {max_cpu}) {stamp()}", flush=True)
+                print(f"START {unit['job'].key} {unit['kind']} {device} ({active} running, "
+                      f"limit {max_cpu}, {len(parked)} parked) {stamp()}", flush=True)
             for item in blocked:
                 heapq.heappush(pending, item)
-            if not running:  # everything left is waiting for a GPU slot or a larger limit
+            record_pids(args, running)
+            if not running:  # everything left waits for a GPU slot or a larger limit
                 time.sleep(30)
                 continue
             done, _ = wait(list(running), timeout=30, return_when=FIRST_COMPLETED)
@@ -517,7 +637,8 @@ def schedule(args, jobs):
                                     error=result["error"]))
                     continue
                 finished += 1
-                note(args, dict(job=job.key, kind=unit["kind"], state="DONE", device=unit["device"]))
+                note(args, dict(job=job.key, kind=unit["kind"], state="DONE", device=unit["device"],
+                                parked_seconds=result.get("parked_time", 0.0)))
                 print(f"DONE {job.key} {unit['kind']} {stamp()}", flush=True)
                 missing = [mode for mode in job.modes if not evaluated(job, args.output_root, mode)]
                 if unit["kind"] == "train" and missing:  # its evaluations join the front of the queue
@@ -600,6 +721,10 @@ def main(argv=None) -> int:
                         help="training device of the groups marked 'later'")
     parser.add_argument("--priorities", help="comma-separated group labels to include")
     parser.add_argument("--selection-file", type=Path)
+    parser.add_argument("--share", type=int, default=0,
+                        help="training jobs that may be started parked, above the CPU limit")
+    parser.add_argument("--slice-minutes", type=float, default=30.0,
+                        help="how long a parked job waits before it takes its turn")
     args = parser.parse_args(argv)
     args.python, args.output_root = args.python.absolute(), args.output_root.resolve()
     if args.output_root.is_relative_to(ROOT) or ROOT.is_relative_to(args.output_root):
