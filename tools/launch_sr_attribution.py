@@ -75,7 +75,7 @@ GROUPS = (
     ("seeds", "sr_fixed_ablation_v2", ("sr_full_nodyn", "sr_full_noprobe"), (3, 4), "later"),
     ("seeds", "sr_rma_plus_v2", ("sr_rma_plus",), (3, 4), "later"),
     ("P2", "sr_attribution", ("attr_nopert_nobeta", "attr_plain_beta", "attr_nopriv"), SEEDS, "later"),
-    ("rma", "rma_fixed", ("rma_fixed_long",), SEEDS, "cpu"),
+    ("rma-long", "rma_fixed", ("rma_fixed_long",), SEEDS, "cpu"),  # P2 diagnostic of the two-phase split
 )
 
 
