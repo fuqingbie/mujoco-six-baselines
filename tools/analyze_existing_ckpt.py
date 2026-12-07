@@ -3,7 +3,7 @@
 
     python -B tools/analyze_existing_ckpt.py --source-root ROOT --protocol P --algo A \
         --tasks hopper halfcheetah walker2d --seeds 0 1 2 3 4 --modes beta1 gated \
-        --grid test --output-root OUT --workers N [--resume] [--plan-only]
+        --grid test --output-root OUT --workers N [--resume] [--plan-only] [--snapshots]
     python -B tools/analyze_existing_ckpt.py ... --selfcheck-only      # A0 reproduction check
     python -B tools/analyze_existing_ckpt.py --plan-file PLAN.json --output-root OUT --workers N
 
@@ -14,6 +14,9 @@ Modes
   deployment       beta1, betamin, gated        the frozen adapter's own evaluation rules
   intervention     zfreeze, zzero, zcell, zshuffle   constant representation (A2)
   external grids   ext_gain, ext_damping, ext_gravity   new perturbation families (A5)
+  learning curve   lc<step>, with --snapshots     every inference-only snapshot of a job
+                  (ckpt/snapshots/snapshot_<step>.pt) on every third test cell and the
+                  nominal condition, 10 episodes per cell (task 02, section 6.5)
 
 Rules
   * A checkpoint is scored only if its SHA-256 equals the sealed digest in the
@@ -49,7 +52,7 @@ import torch
 
 from attribution_common import (
     atomic_json, archived_episodes, code_identity, compare_with_archive, family_of, job_dir,
-    load_adapter, locked, read_json, timestamp, verified_checkpoint, ZTap,
+    load_adapter, locked, read_json, sha_file, timestamp, verified_checkpoint, ZTap,
 )
 
 DEPLOYMENT = ("beta1", "betamin", "gated")
@@ -80,7 +83,26 @@ def conditions_of(task: str, mode: str = "test"):
     return PX.grid(task, mode) if mode in EXTERNAL else G.grid(task, with_nominal=True)
 
 
+def curve_conditions(task: str):
+    """Every third grid cell plus the nominal condition."""
+    conditions = conditions_of(task)
+    return conditions[:-1][::3] + conditions[-1:]
+
+
+def is_curve(mode: str) -> bool:
+    return mode.startswith("lc") and mode[2:].isdigit()
+
+
+def snapshot_steps(job):
+    folder = job / "ckpt" / "snapshots"
+    if not folder.is_dir():
+        return []
+    return sorted(int(path.stem.split("_")[1]) for path in folder.glob("snapshot_*.pt"))
+
+
 def episode_count(task: str, mode: str) -> int:
+    if is_curve(mode):
+        return len(curve_conditions(task)) * 10
     return len(conditions_of(task, mode)) * len(RESET_SEEDS)
 
 
@@ -288,6 +310,27 @@ def deployment_group(job, algo, task, seed, mode, archive, base):
                 reproduction=compare_with_archive(records, same_rule))
 
 
+def learning_curve_point(job, algo, task, seed, mode, base):
+    """Score one inference-only snapshot of a sealed job on the reduced grid."""
+    from mujoco_baselines.algos import sr_rma
+    from mujoco_baselines.eval.evaluator import evaluate_condition
+    step = int(mode[2:])
+    snapshot = job / "ckpt" / "snapshots" / f"snapshot_{step}.pt"
+    final = torch.load(job / "ckpt" / "final.pt", map_location="cpu", weights_only=False)
+    payload = torch.load(snapshot, map_location="cpu", weights_only=False)
+    if (payload.get("signature") != final["signature"] or payload.get("real_transitions") != step
+            or payload.get("code_sha") != final.get("code_sha")):
+        raise ValueError(f"{snapshot.name} does not belong to the sealed checkpoint of this job")
+    del payload, final
+    adapter = sr_rma.load_adapter_file(snapshot, task, seed, {"device": "cpu", "eval_mode": base})
+    conditions = curve_conditions(task)
+    started, records = time.monotonic(), []
+    for condition in conditions:
+        records.extend(evaluate_condition(adapter, task, condition, RESET_SEEDS[:10]))
+    return dict(records=records, eval_wall_s=time.monotonic() - started, started_at=timestamp(),
+                step=step, snapshot_sha256=sha_file(snapshot))
+
+
 def write_result(out, info, records, wall, extra=None, **details):
     mode = info["eval_mode"]
     frame = pd.DataFrame.from_records(records)
@@ -350,22 +393,26 @@ def run_worker(plan_path: str) -> int:
             print(f"[analysis] {algo} {task} seed{seed} {list(modes_here)} failed: {err}", flush=True)
             return None
 
-    for mode in (m for m in ORDER if m in modes):
-        info = dict(common, eval_mode=mode, analysis_grid=mode if mode in EXTERNAL else "test",
+    for mode in [m for m in ORDER if m in modes] + sorted(m for m in modes if is_curve(m)):
+        info = dict(common, eval_mode=mode, analysis_grid=mode if mode in EXTERNAL else
+                    "test_third" if is_curve(mode) else "test",
                     analysis_kind=("external_grid" if mode in EXTERNAL else
+                                   "learning_curve" if is_curve(mode) else
                                    "representation_intervention" if mode in INTERVENTIONS else "deployment"))
         result = None
         if mode in EXTERNAL:
             result = attempt((mode,), lambda: external_group(job, algo, task, seed, mode, archive, base))
         elif mode in DEPLOYMENT:
             result = attempt((mode,), lambda: deployment_group(job, algo, task, seed, mode, archive, base))
+        elif is_curve(mode):
+            result = attempt((mode,), lambda: learning_curve_point(job, algo, task, seed, mode, base))
         else:
             result = attempt((mode,), lambda: intervention(job, out, algo, task, seed, mode, archive, common))
         if result is None:
             continue
         details = dict(analysis_kind=info["analysis_kind"], started_at=result["started_at"],
                        reproduction=result.get("reproduction"), z=result.get("z"),
-                       nominal_cells=result.get("nominal_cells"))
+                       nominal_cells=result.get("nominal_cells"), step=result.get("step"))
         receipt = write_result(out, info, result["records"], result["eval_wall_s"],
                                result.get("extra"), **details)
         pending.remove(mode)
@@ -435,7 +482,10 @@ def driver(args) -> int:
                         gaps.append(dict(algo=algo, task=task, train_seed=seed, source=str(job),
                                          reason="no final checkpoint on this machine"))
                         continue
-                    wanted = request["modes"]
+                    wanted = list(request["modes"])
+                    if args.snapshots:  # learning-curve points of every snapshot of the job
+                        wanted += [f"lc{step}" for step in snapshot_steps(job)
+                                   if f"lc{step}" not in wanted]
                     done = [m for m in wanted if (algo, task, seed, m) in recorded]
                     if done and not args.resume:
                         raise ValueError(f"already recorded for {algo} {task} seed{seed}: {done}; "
@@ -552,6 +602,8 @@ def main(argv=None) -> int:
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--selfcheck-only", action="store_true")
     parser.add_argument("--plan-only", action="store_true", help="list the plan and exit")
+    parser.add_argument("--snapshots", action="store_true",
+                        help="also score every inference-only snapshot of each job")
     parser.add_argument("--plan-file", type=Path, help="JSON list of requests (several sources)")
     args = parser.parse_args(argv)
     if args.worker:
