@@ -135,7 +135,7 @@ TUNABLES = {
     RMA_PLUS_ALGO: {"beta_min", "lambda_probe", "p_beta_one", "gate_train_probability", "detach_pred_grad"},
     NO_BETA_ALGO: {"beta_min", "lambda_probe", "p_beta_one", "gate_train_probability", "risk"},
 }
-TUNABLES["rma_tuned"] = TUNABLES["rma_tuned"] | {"context_norm"}
+TUNABLES["rma_tuned"] = TUNABLES["rma_tuned"] | {"context_norm", "obs_norm"}
 TUNABLES.update({arm: {"beta_min", "lambda_probe", "p_beta_one", "history_length",
                        "gate_train_probability", "use_history", "action_pert", "risk",
                        "detach_pred_grad", "lambda_cons", "critic_context"}
