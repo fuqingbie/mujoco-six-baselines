@@ -71,15 +71,25 @@ SHA256 = re.compile(r"[0-9a-f]{64}").fullmatch
 # one group (for example the seed extensions may wait for the GPUs while the others use CPUs).
 LATER = "later"
 GROUPS = (
-    ("P0", "sr_attribution", ("attr_nopert", "attr_plain_pert", "attr_plain"), SEEDS, "cpu"),
-    ("rma", "rma_fixed", ("rma_fixed", "rma_fixed_pert"), SEEDS, "cpu"),
+    # The decision gate G-P0 reads Full, attr_plain_pert, rma_fixed and rma_fixed_pert
+    # with at least three seeds (document 03, section 2), so those arms come first and
+    # the other two P0 arms follow once the gate can be read.
+    ("P0", "sr_attribution", ("attr_plain_pert",), SEEDS, "cpu"),
     ("device", "sr_attribution", ("attr_full_cpu",), (0, 1), "cpu"),
+    # The repaired RMA trains in two phases and only the second one reads the two
+    # hyperparameters that the DEV selection chooses.  Phase one of every job
+    # therefore starts as soon as a slot is free; phase two waits for the receipt.
+    ("rma", "rma_fixed", ("rma_fixed", "rma_fixed_pert"), (0, 1, 2), "cpu"),
+    ("P0-rest", "sr_attribution", ("attr_plain", "attr_nopert"), SEEDS, "cpu"),
     ("P1", "sr_attribution", ("attr_labelenc", "attr_nohist"), SEEDS, "later"),
     ("seeds", "sr_fixed_ablation_v2", ("sr_full_nodyn", "sr_full_noprobe"), (3, 4), "later"),
     ("seeds", "sr_rma_plus_v2", ("sr_rma_plus",), (3, 4), "later"),
     ("P2", "sr_attribution", ("attr_nopert_nobeta", "attr_plain_beta", "attr_nopriv"), SEEDS, "later"),
-    ("rma-long", "rma_fixed", ("rma_fixed_long",), SEEDS, "cpu"),  # P2 diagnostic of the two-phase split
+    ("rma-rest", "rma_fixed", ("rma_fixed", "rma_fixed_pert"), (3, 4), "cpu"),
+    ("rma-long", "rma_fixed", ("rma_fixed_long",), SEEDS, "cpu"),  # P2 diagnostic
 )
+PREFETCH_ALGOS = ("rma_fixed", "rma_fixed_pert")
+PHASE1_STEPS = 1_500_000
 
 
 def read_json(path):
@@ -134,6 +144,10 @@ def command(args, job, stage, mode=None, pilot=None):
     if job.protocol == "sr_dev":
         return base + ["sr_dev", *key, "--grid", "dev", "--device", "cpu", "--config", str(job.config),
                        "--output-root", str(args.output_root)]
+    if stage == "prefetch":  # phase one of a repaired-RMA job, before the DEV selection
+        return [str(args.python), "-B", str(Path(__file__).with_name("prefetch_rma_phase1.py")),
+                "--code-root", str(ROOT), "--output-root", str(args.output_root),
+                "--algo", job.algo, "--task", job.task, "--seed", str(job.seed)]
     tail = ["--output-root", str(args.output_root)]
     if job.selection is not None:
         tail += ["--selection-file", str(job.selection)]
@@ -267,6 +281,8 @@ def watch_unit(args, unit):
             validate(args, job, "dev")
         elif unit["kind"] == "train":
             validate(args, job, "train")
+        elif unit["kind"] == "prefetch":
+            validate(args, job, "prefetch")
         else:
             for mode in unit["modes"]:
                 if not evaluated(job, args.output_root, mode):
@@ -297,6 +313,18 @@ def counters(job, root):
         return read_json(path).get("real_transitions")
     except (OSError, ValueError):
         return None
+
+
+def phase1_done(job, root):
+    """Phase one of a repaired-RMA job is complete: its expert is saved and counted."""
+    if job.algo not in PREFETCH_ALGOS:
+        return True
+    try:
+        counters = read_json(job.directory(root) / "counters.json")
+    except (OSError, ValueError):
+        return False
+    return (counters.get("phase1_steps") == PHASE1_STEPS
+            and (job.directory(root) / "ckpt" / "expert.pt").is_file())
 
 
 def trained(job, root):
@@ -352,6 +380,14 @@ def validate(args, job, stage, mode=None):
     if stage == "dev":
         if not dev_evaluated(job, args.output_root):
             raise ValueError("no DONE receipt in the DEV manifest")
+        return
+    if stage == "prefetch":  # only the expert and its counter: no formal receipt exists yet
+        if not phase1_done(job, args.output_root):
+            raise ValueError("phase one did not leave a complete expert")
+        stray = [name for name in ("config.json", "status.json", "trained.json")
+                 if (directory / name).exists()]
+        if stray:
+            raise ValueError(f"phase one wrote files that belong to the formal run: {stray}")
         return
     path = directory / ("trained.json" if stage == "train" else f"evaluation.{mode}.json")
     if not path.is_file():
@@ -508,21 +544,16 @@ def rma_dev_plan(args):
 def formal_plan(args):
     from mujoco_baselines.run import sr
     wanted = set(args.priorities.split(",")) if args.priorities else None
-    jobs, skipped = [], []
     devices = {group[0]: args.later_device for group in GROUPS if group[4] == LATER}
     for choice in args.group_device:
         label, _, device = choice.partition("=")
         if label not in devices or device not in ("cpu", "cuda"):
             raise ValueError(f"--group-device {choice}: choose cpu or cuda for one of {sorted(devices)}")
         devices[label] = device
+    jobs = []
     for priority, protocol, arms, seeds, device in GROUPS:
         if wanted is not None and priority not in wanted:
             continue
-        if protocol == sr.RMA_FIXED_PROTOCOL and args.selection_file is None:
-            if wanted is None:
-                skipped.append(priority)
-                continue
-            raise ValueError(f"the {priority} group needs --selection-file (the DEV selection receipt)")
         spec = sr.RECIPE_SPECS[protocol]
         for arm in arms:
             modes = (spec["modes"][arm],) + tuple(
@@ -534,8 +565,6 @@ def formal_plan(args):
                         device if device != LATER else devices[priority],
                         args.selection_file if protocol == sr.RMA_FIXED_PROTOCOL else None,
                         priority=priority))
-    if skipped:
-        print(f"SKIPPED groups that need a DEV selection receipt: {sorted(set(skipped))}", flush=True)
     return jobs
 
 
@@ -558,9 +587,19 @@ def unit_for(job, kind, modes=()):
     return dict(job=job, kind=kind, modes=list(modes), device=job.device if kind == "train" else "cpu")
 
 
+def selection_ready(args, job):
+    """Every formal stage of the repaired RMA needs the DEV selection receipt."""
+    if job.algo not in PREFETCH_ALGOS:  # the two-phase diagnostic has no prefetched phase one
+        return job.protocol != "rma_fixed" or (args.selection_file is not None
+                                               and args.selection_file.is_file())
+    return args.selection_file is not None and args.selection_file.is_file()
+
+
 def initial_units(job, root):
     if job.protocol == "sr_dev":  # one process trains and then evaluates a DEV job
         return [] if dev_evaluated(job, root) else [unit_for(job, "dev")]
+    if not phase1_done(job, root):
+        return [unit_for(job, "prefetch")]
     if not trained(job, root):
         return [unit_for(job, "train")]
     missing = [mode for mode in job.modes if not evaluated(job, root, mode)]
@@ -583,6 +622,14 @@ def run_unit(args, unit):
     """One slot of work: a training stage, or the remaining evaluations of a job."""
     job = unit["job"]
     try:
+        if unit["kind"] == "prefetch":
+            stage = spawn(args, command(args, job, "prefetch"), "cpu", f"{job.key}.prefetch")
+            unit["stage"] = stage
+            code = stage.wait()
+            if code:
+                raise ValueError(f"phase one exited {code}; see {stage.log}")
+            validate(args, job, "prefetch")
+            return dict(ok=True, unit=unit)
         if unit["kind"] == "train":
             if conflict := device_conflict(args, job):
                 raise ValueError(f"{job.algo} already trains on another device class: {conflict}")
@@ -662,6 +709,7 @@ def schedule(args, jobs):
             unit["order"] = next(counter)
             pending.append(unit)
     started, finished, rotated = time.monotonic(), 0, time.monotonic()
+    selection_wait_announced = False
     with ThreadPoolExecutor(max_workers=1024) as pool:
         # Stages started by an earlier scheduler of this output root keep running
         # untouched: the new scheduler adopts them and reads their receipts.
@@ -725,10 +773,14 @@ def schedule(args, jobs):
             candidates += [(rank(unit, unit["order"]), unit["order"], True, unit) for unit in parked]
             heapq.heapify(candidates)
             placed, evaluation_waiting = set(), False  # unplaced candidates simply stay pending
+            waiting_for_selection = set()
             while candidates:
                 _, _, is_parked, unit = heapq.heappop(candidates)
                 job, kind = unit["job"], unit["kind"]
                 evaluation = kind == "eval"
+                if not is_parked and kind == "train" and not selection_ready(args, job):
+                    waiting_for_selection.add(job.key)
+                    continue  # phase two starts once the DEV selection receipt exists
                 if is_parked and unit["stage"].state != "parked":
                     continue  # resumed by the rotation above in this very tick
                 device = "cpu" if is_parked else unit["device"]
@@ -776,6 +828,11 @@ def schedule(args, jobs):
                 if device != "cpu":
                     gpu_used[device] += 1
             pending = [unit for unit in pending if unit["order"] not in placed]
+            if waiting_for_selection and not selection_wait_announced:
+                print(f"WAITING {len(waiting_for_selection)} repaired-RMA job(s) have their "
+                      "expert and start phase two when the DEV selection receipt appears",
+                      flush=True)
+            selection_wait_announced = bool(waiting_for_selection)
             record_pids(args, running)
             if not running:  # everything left waits for a GPU slot or a larger limit
                 time.sleep(5)
@@ -798,8 +855,12 @@ def schedule(args, jobs):
                                 parked_seconds=result.get("parked_time", 0.0)))
                 print(f"DONE {job.key} {unit['kind']} {stamp()}", flush=True)
                 missing = [mode for mode in job.modes if not evaluated(job, root, mode)]
-                if unit["kind"] == "train" and missing:  # its evaluations join the front of the queue
+                follow_up = None
+                if unit["kind"] == "prefetch":  # the expert exists: phase two joins its group
+                    follow_up = unit_for(job, "train")
+                elif unit["kind"] == "train" and missing:  # its evaluations join the front
                     follow_up = unit_for(job, "eval", missing)
+                if follow_up is not None:
                     follow_up["order"] = next(counter)
                     pending.append(follow_up)
     hours = (time.monotonic() - started) / 3600
@@ -935,6 +996,9 @@ def main(argv=None) -> int:
               f"{[u['kind'] for u in units]}")
     if not args.run:
         return 0
+    selection = ("present" if args.selection_file is not None and args.selection_file.is_file()
+                 else "absent: phase two of the repaired RMA waits for it")
+    print(f"DEV selection receipt {selection}")
     return with_lock(args, lambda: schedule(args, jobs))
 
 

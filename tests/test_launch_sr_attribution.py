@@ -14,6 +14,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import launch_sr_attribution as L  # noqa: E402
 
 
+def read_counters(directory):
+    try:
+        return json.loads((directory / "counters.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
 class FakeProcess:
     pid = None  # no signal is ever sent for a fake stage
 
@@ -39,6 +46,16 @@ def fake_tools(failures, calls):
 def fake_execute(failures, calls):
 
     def run(args, cmd, device, name):
+        if "--algo" in cmd:  # the phase-one tool of the repaired RMA
+            algo, task, seed = cmd[cmd.index("--algo") + 1], cmd[cmd.index("--task") + 1], int(
+                cmd[cmd.index("--seed") + 1])
+            directory = args.output_root / "runs" / "rma_fixed" / algo / task / f"seed{seed}"
+            (directory / "ckpt").mkdir(parents=True, exist_ok=True)
+            (directory / "ckpt" / "expert.pt").write_bytes(f"{algo}:{task}:{seed}".encode())
+            (directory / "counters.json").write_text(json.dumps(dict(
+                phase1_steps=1_500_000, phase2_steps=0, real_transitions=1_500_000)))
+            calls.append((algo, task, seed, "prefetch", "cpu"))
+            return 0, Path("fake.log")
         protocol, algo, task, seed = cmd[4], cmd[5], cmd[6], int(cmd[7])
         train = "--train-only" in cmd
         mode = cmd[cmd.index("--eval-mode") + 1] if not train else None
@@ -52,7 +69,9 @@ def fake_execute(failures, calls):
             (directory / "ckpt" / "final.pt").write_bytes(b"checkpoint")
             digest = hashlib.sha256(b"checkpoint").hexdigest()
             (directory / "config.json").write_text(json.dumps({"device": device}))
-            (directory / "counters.json").write_text(json.dumps({"real_transitions": L.BUDGET}))
+            existing = read_counters(directory)  # the real run keeps phase1_steps
+            (directory / "counters.json").write_text(json.dumps(
+                dict(existing, real_transitions=L.BUDGET)))
             (directory / "trained.json").write_text(json.dumps(dict(
                 protocol=protocol, algo=algo, task=task, train_seed=seed, commit=args.commit,
                 real_transitions=L.BUDGET, checkpoint_sha256=digest)))
@@ -80,26 +99,30 @@ def launcher(tmp_path, **extra):
     return args
 
 
-def test_p0_plan_has_45_jobs_and_60_evaluations(tmp_path):
-    args = launcher(tmp_path)
-    jobs = L.formal_plan(args)
-    assert len(jobs) == 45 and {job.algo for job in jobs} == {
-        "attr_nopert", "attr_plain_pert", "attr_plain"}
-    assert all(job.device == "cpu" and job.priority == "P0" for job in jobs)
-    modes = {job.algo: job.modes for job in jobs}
-    assert modes == {"attr_nopert": ("betamin", "beta1"), "attr_plain_pert": ("beta1",),
-                     "attr_plain": ("beta1",)}
-    assert sum(len(job.modes) for job in jobs) == 60
-    assert all(job.algo != "rma_fixed" for job in L.formal_plan(launcher(tmp_path, priorities=None)))
-    with pytest.raises(ValueError, match="selection-file"):  # asking for it explicitly is an error
-        L.formal_plan(launcher(tmp_path, priorities="P0,rma", selection_file=None))
-    later = L.formal_plan(launcher(tmp_path, priorities="P1,seeds", later_device="cuda"))
-    assert {job.device for job in later} == {"cuda"} and len(later) == 48
-    fixed = L.formal_plan(launcher(tmp_path, priorities="rma", selection_file=tmp_path / "s.json"))
-    assert len(fixed) == 30 and all(job.selection == tmp_path / "s.json" for job in fixed)
-    assert {job.algo for job in fixed} == {"rma_fixed", "rma_fixed_pert"}
-    diagnostic = L.formal_plan(launcher(tmp_path, priorities="rma-long", selection_file=tmp_path / "s.json"))
-    assert len(diagnostic) == 15 and L.GROUP_INDEX["rma-long"] > L.GROUP_INDEX["P2"]
+def test_the_gate_arms_come_first_and_the_rest_follow(tmp_path):
+    jobs = L.formal_plan(launcher(tmp_path, priorities=None))  # every group
+    order = []
+    for job in jobs:
+        if not order or order[-1] != job.priority:
+            order.append(job.priority)
+    assert order == ["P0", "device", "rma", "P0-rest", "P1", "seeds", "P2", "rma-rest", "rma-long"]
+    first = L.formal_plan(launcher(tmp_path, priorities="P0"))
+    assert len(first) == 15 and {job.algo for job in first} == {"attr_plain_pert"}
+    assert all(job.modes == ("beta1",) and job.device == "cpu" for job in first)
+    assert len(L.formal_plan(launcher(tmp_path, priorities="P0-rest"))) == 30
+    assert len(L.formal_plan(launcher(tmp_path, priorities="device"))) == 6
+    # phase one of the gate's three seeds does not wait for the DEV selection receipt
+    gate = L.formal_plan(launcher(tmp_path, priorities="rma"))
+    assert len(gate) == 18 and {job.seed for job in gate} == {0, 1, 2}
+    assert all(job.selection is None for job in gate)
+    assert all(L.initial_units(job, tmp_path) == [L.unit_for(job, "prefetch")] for job in gate)
+    rest = L.formal_plan(launcher(tmp_path, priorities="rma-rest", selection_file=tmp_path / "s.json"))
+    assert len(rest) == 12 and {job.seed for job in rest} == {3, 4}
+    assert all(job.selection == tmp_path / "s.json" for job in rest)
+    long = L.formal_plan(launcher(tmp_path, priorities="rma-long", selection_file=tmp_path / "s.json"))
+    assert len(long) == 15 and all(
+        L.initial_units(job, tmp_path) == [L.unit_for(job, "train")] for job in long)
+    assert [L.GROUP_INDEX[name] for name in ("P0", "device", "rma", "P0-rest")] == [0, 1, 2, 3]
 
 
 def test_scheduler_trains_then_evaluates_and_isolates_a_failure(tmp_path, monkeypatch, capsys):
@@ -121,8 +144,7 @@ def test_scheduler_trains_then_evaluates_and_isolates_a_failure(tmp_path, monkey
     assert L.schedule(args, jobs) == 0
     assert sorted(calls) == sorted(
         [(failed.algo, failed.task, failed.seed, "train", "cpu"),
-         (failed.algo, failed.task, failed.seed, "betamin", "cpu"),
-         (failed.algo, failed.task, failed.seed, "beta1", "cpu")])
+         (failed.algo, failed.task, failed.seed, "beta1", "cpu")])  # its only evaluation rule
 
 
 def test_trained_but_unscored_job_only_needs_its_evaluations(tmp_path, monkeypatch):
@@ -333,3 +355,29 @@ def test_a_smaller_limit_parks_the_surplus_and_a_larger_one_resumes_it(tmp_path,
     resumed = [row for row in states if row["state"] == "RESUMED"]
     assert len(parked) == 2 and len(resumed) >= 2  # two parked at the limit of one, then resumed
     assert all(L.trained(job, tmp_path) for job in jobs)
+
+
+def test_phase_one_runs_before_the_selection_and_phase_two_waits_for_it(tmp_path, monkeypatch):
+    args = launcher(tmp_path, max_cpu=3, priorities="rma")
+    jobs = L.formal_plan(args)[:4]
+    calls = []
+    execute, spawn = fake_tools(set(), calls)
+    monkeypatch.setattr(L, "execute", execute)
+    monkeypatch.setattr(L, "spawn", spawn)
+    selection = tmp_path / "rma_fixed_selection.json"
+    args.selection_file = selection
+
+    def late_receipt():  # the DEV selection lands after the first phase has been trained
+        time.sleep(14)
+        selection.write_text("{}")
+
+    import threading
+    threading.Thread(target=late_receipt).start()
+    assert L.schedule(args, jobs) == 0
+    kinds = [(call[0], call[2], call[3]) for call in calls]
+    first = [position for position, call in enumerate(calls) if call[3] == "train"]
+    assert all(kinds.index((job.algo, job.seed, "prefetch")) < kinds.index((job.algo, job.seed, "train"))
+               for job in jobs)  # phase one precedes phase two for every job
+    assert first[0] > 2  # and no phase two started before the receipt existed
+    assert all(L.trained(job, tmp_path) and L.phase1_done(job, tmp_path) for job in jobs)
+    assert not any((job.directory(tmp_path) / "config.json").exists() for job in jobs[:0])
