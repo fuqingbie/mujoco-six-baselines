@@ -186,3 +186,4 @@ python -m mujoco_baselines.phase_a.rmbpo_eval <mbpo|rmbpo> <task>
 - 调度器可以随时重启：只结束调度器进程，训练进程在独立会话中继续运行，新调度器通过 `launcher-pids.json` 认领它们。启动器本身从主库运行（`--code-root` 指向冻结克隆），因此工具的修订不需要重新冻结。
 - DEV 选择完成后由 `tools/after_dev.sh` 自动衔接：在冻结克隆上运行 `tools/select_rma_fixed.py` 写出选择回执与敏感度门，再带选择回执重启调度器，加入 `rma_fixed`、`rma_fixed_pert` 共 30 个作业。
 - 启动后实测：`attr_plain`、`attr_plain_pert` 约 30 步/秒/作业，`attr_nopert` 约 14 步/秒/作业。
+- 对 no-beta 的影响（15:55–16:00 的对照测量）：暂停 41 个归因训练进程 4 分钟，no-beta 的 8 个在训作业单作业速度从 25.1 升到 26.8 步/秒（+6.6%），说明归因负载使它慢约 6%；09:43 无本线负载时为 28–31 步/秒，其余差距与本线的 DEV 作业或宿主上其他租户的负载（宿主负载均值约 430）有关，未能进一步区分。双方进程不共享物理核（已核对）。本线进程数保持在任务书规定的上限之内。
