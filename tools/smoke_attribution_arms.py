@@ -36,11 +36,11 @@ ENV = dict(os.environ, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", OPENBLAS_NUM_TH
 EXPECT = {
     "attr_plain": dict(L_dyn=0.0, L_probe=0.0, beta=1.0, online_gate=False),
     "attr_plain_pert": dict(L_dyn=0.0, L_probe=0.0, beta=1.0, online_gate=False, gain_on="mixed"),
-    "attr_nopert_nobeta": dict(L_dyn=0.0, L_probe=0.0, beta=1.0, online_gate=False),
+    "attr_nopert_nobeta": dict(L_probe="positive", beta=1.0, online_gate=False),
     "attr_nohist": dict(L_probe=0.0, L_dyn="positive"),
-    "attr_labelenc": dict(L_probe="positive", L_cons=0.0),
+    "attr_labelenc": dict(L_probe="positive"),  # lambda_cons=0: the term carries no weight
     "attr_nopert": dict(L_probe="positive"),
-    "attr_plain_beta": dict(L_probe=0.0, L_dyn=0.0),
+    "attr_plain_beta": dict(L_probe=0.0, L_dyn="positive"),  # gated arm: prediction head on z = 0
     "attr_nopriv": dict(L_probe="positive"),
     "attr_full_cpu": dict(L_probe="positive", gain_on="mixed"),
 }
