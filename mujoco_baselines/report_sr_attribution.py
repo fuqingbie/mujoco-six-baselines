@@ -787,12 +787,18 @@ def compute_table(store):
             jobs = sorted((seed, item) for (algo, t, seed), item in store.jobs.items()
                           if algo == arm.algo and t == task)
             devices, walls, rss, parameters, problem = {}, {}, {}, None, None
+            prefetched = {}  # phase one trained before the DEV selection (document 03)
             for seed, item in jobs:
                 if (item["path"] / "config.json").is_file():
                     devices[seed] = read_required(item["path"] / "config.json").get("device")
                 if (item["path"] / "train_metrics.json").is_file():
                     metrics = read_required(item["path"] / "train_metrics.json")
                     walls[seed], rss[seed] = metrics.get("train_wall_s"), metrics.get("peak_rss_bytes")
+                if (item["path"] / "prefetch_metrics.json").is_file():
+                    prefetched[seed] = read_required(item["path"] / "prefetch_metrics.json").get("wall_s")
+            for seed, first in prefetched.items():  # the formal wall time covers phase two only
+                if first is not None and walls.get(seed) is not None:
+                    walls[seed] += first
             for _seed, item in jobs:  # the first loadable checkpoint of the arm on this task
                 path = item["path"] / "ckpt" / "final.pt"
                 if path.is_file():
@@ -807,6 +813,7 @@ def compute_table(store):
                 train_wall_s={str(seed): value for seed, value in walls.items()},
                 peak_rss_bytes={str(seed): value for seed, value in rss.items()},
                 mean_train_wall_s=float(np.mean(list(walls.values()))) if walls else None,
+                phase1_prefetched_wall_s={str(seed): value for seed, value in prefetched.items()},
                 max_peak_rss_bytes=max(rss.values()) if rss else None,
                 parameters=parameters, checkpoint_problem=problem))
     return rows
