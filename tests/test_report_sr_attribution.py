@@ -636,3 +636,32 @@ def test_recipe_contrasts_are_read_from_the_committed_recipe():
     broken = dict(recipe, contrasts=[dict(recipe["contrasts"][0], comparison="Full - nobody")])
     with pytest.raises(ValueError, match="does not know"):
         R.contrast_rows(R.Store(), R.parse_contrasts(broken))
+
+
+def test_learning_curve_receipts_are_tabulated_by_training_step(world, tmp_path):
+    root = clone(world, tmp_path / "world")
+    analysis = root / "analysis"
+    manifest = analysis / "analysis_manifest.jsonl"
+    lines = manifest.read_text().splitlines()
+    template = next(json.loads(line) for line in lines
+                    if json.loads(line)["analysis_kind"] == "deployment")
+    for step in (500_000, 1_000_000):
+        frame = pd.read_parquet(analysis / template["episodes_file"])
+        frame["eval_mode"] = f"lc{step}"
+        path = analysis / Path(template["episodes_file"]).parent / f"episodes.lc{step}.parquet"
+        frame.to_parquet(path, index=False)
+        lines.append(json.dumps(dict(
+            template, eval_mode=f"lc{step}", analysis_kind="learning_curve",
+            analysis_grid="test_third", step=step, real_transitions=step,
+            n_eval_episodes=len(frame), episodes_file=str(path.relative_to(analysis)))))
+    manifest.write_text("\n".join(lines) + "\n")
+    result = R.build(roots_of(root), GRID)
+    points = [row for row in result["t7"] if (row["algo"], row["task"]) == (template["algo"], template["task"])]
+    assert [row["step"] for row in points] == [500_000, 1_000_000]
+    assert all(row["n"] == 1 and row["cells"] == [GRID.cells(template["task"])] for row in points)
+    assert "## T7 Learning curves" in R.render(result)
+    # a receipt whose step disagrees with its rule is inconsistent data, not a gap
+    lines[-1] = json.dumps(dict(json.loads(lines[-1]), step=999_999))
+    manifest.write_text("\n".join(lines) + "\n")
+    with pytest.raises(ValueError, match="matching step"):
+        R.build(roots_of(root), GRID)

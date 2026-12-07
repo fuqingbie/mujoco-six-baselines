@@ -159,6 +159,7 @@ class Store:
     receipts: dict = field(default_factory=dict)      # (algo, task, seed, mode) -> analysis receipt
     external: dict = field(default_factory=dict)      # (algo, task, family) -> {seed: {level: mean}}
     decode: dict = field(default_factory=dict)        # (algo, task, seed) -> decodability row
+    curves: dict = field(default_factory=dict)        # (algo, task) -> {(seed, step): point}
     jobs: dict = field(default_factory=dict)          # (algo, task, seed) -> {root, protocol, path}
     provenance: dict = field(default_factory=dict)    # (root, protocol) -> {commits, config_hashes: {algo: set}}
     gaps: list = field(default_factory=list)
@@ -387,6 +388,21 @@ def load_analysis(store, root, grid):
         kind = row.get("analysis_kind") or ("external_grid" if mode in EXTERNAL else
                                            "representation_intervention" if mode in INTERVENTIONS else
                                            "deployment")
+        if kind == "learning_curve":  # a snapshot scored on every third cell: no full-grid validation
+            step = row.get("step")
+            if isinstance(step, bool) or not isinstance(step, int) or mode != f"lc{step}":
+                raise ValueError(f"{path}: learning-curve receipt {key} carries no matching step")
+            sealed = store.evaluation(algo, task, ARM_OF[algo].primary_mode).get(seed)
+            if sealed is not None and sealed["checkpoint_sha256"] != row["checkpoint_sha256"]:
+                raise ValueError(f"{path}: snapshot of another checkpoint than the archived evaluation")
+            cells = frame[~frame["is_nominal"]]
+            nominal = frame.loc[frame["is_nominal"], "return"] if frame["is_nominal"].any() else None
+            store.curves.setdefault((algo, task), {})[(seed, step)] = dict(
+                mean=float(cells.groupby("condition_id")["return"].mean().mean()),
+                nominal=float(nominal.mean()) if nominal is not None and len(nominal) else None,
+                cells=int(cells["condition_id"].nunique()))
+            store.receipts[key] = row
+            continue
         if kind == "external_grid":
             if mode not in EXTERNAL:
                 raise ValueError(f"{path}: external grid recorded under {mode}")
@@ -445,6 +461,21 @@ def load_decode(store, root):
             if archived is not None and row.get("checkpoint_sha256") != archived["checkpoint_sha256"]:
                 raise ValueError(f"z-decode row {key} describes another checkpoint than the archived evaluation")
     store.decode = rows
+
+
+def curve_table(store):
+    """Seed-averaged return of the inference-only snapshots, per arm, task and training step."""
+    rows = []
+    for (algo, task), points in sorted(store.curves.items()):
+        for step in sorted({position[1] for position in points}):
+            chosen = [point for (seed, at), point in points.items() if at == step]
+            nominal = [point["nominal"] for point in chosen if point["nominal"] is not None]
+            rows.append(dict(
+                algo=algo, task=task, step=step, n=len(chosen),
+                mean=sum(point["mean"] for point in chosen) / len(chosen),
+                nominal=sum(nominal) / len(nominal) if nominal else None,
+                cells=sorted({point["cells"] for point in chosen})))
+    return rows
 
 
 def expected_analysis(store):
@@ -852,6 +883,7 @@ def build(roots, grid, recipe_path=None):
             cells={task: grid.cells(task) for task in TASKS}, episodes_per_cell=len(grid.reset_seeds)),
         t1=main_table(store), t2=factorial_tables(store, recipe), t3=deployment_table(store),
         t4=mechanism_tables(store), t5=compute_table(store), t6=PA.external_tables(store),
+        t7=curve_table(store),
         contrasts=rows, gate=gate_state(store, rows, recipe),
         gaps=store.gaps, anomalies=store.notes))
 
@@ -1055,6 +1087,18 @@ def render(result):
                  for g in members for level in first])]
 
     rows = result["contrasts"]
+    lines += ["", "## T7 Learning curves — return of the inference-only snapshots", "",
+              "From the analysis manifest: every third test cell and the nominal condition, 10 "
+              "episodes per cell, scored at the training step of each snapshot. `mean` averages "
+              "the per-cell means over the grid cells and then over the training seeds.", ""]
+    if result.get("t7"):
+        lines += PA.table(["arm", "task", "step", "n", "cells", "mean", "nominal"],
+                          [[row["algo"], row["task"], f"{row['step']:,}", row["n"],
+                            ", ".join(map(str, row["cells"])), PA.fmt(row["mean"]),
+                            PA.fmt(row["nominal"]) if row["nominal"] is not None else MISSING]
+                           for row in result["t7"]])
+    else:
+        lines += [f"{MISSING} no learning-curve receipt in the analysis manifest yet."]
     lines += ["", "## C1-C9 — the pre-registered contrasts", "",
               "Difference = left − right on `full`. Welch between two trainings, the paired test for two rules "
               "of the same checkpoint (C8, evaluated on Full). A contrast whose arm is absent on a task reads "
