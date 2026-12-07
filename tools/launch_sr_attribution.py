@@ -612,8 +612,8 @@ GROUP_INDEX = {group[0]: index for index, group in enumerate(GROUPS)}
 def rank(unit, order):
     """Evaluations first, then training by group, longest task first, seeds and arms interleaved."""
     job = unit["job"]
-    if unit["kind"] != "train" or job.priority not in GROUP_INDEX:
-        return (0, 0, 0, 0, 0, order)
+    if unit["kind"] not in ("train", "prefetch") or job.priority not in GROUP_INDEX:
+        return (0, 0, 0, 0, 0, order)  # evaluations come first
     group = next(item for item in GROUPS if item[0] == job.priority and job.algo in item[2])
     return (1, GROUP_INDEX[job.priority], -ESTIMATE[job.task], job.seed, group[2].index(job.algo), order)
 
@@ -696,8 +696,10 @@ def active_count(running):
 
 
 def group_rank(unit):
-    """0 for evaluations, otherwise the dispatch position of the job's group."""
-    return 0 if unit["kind"] != "train" else GROUP_INDEX.get(unit["job"].priority, len(GROUPS))
+    """0 for evaluations; otherwise the dispatch position of the job's group."""
+    if unit["kind"] not in ("train", "prefetch"):
+        return 0
+    return GROUP_INDEX.get(unit["job"].priority, len(GROUPS))
 
 
 def schedule(args, jobs):
@@ -755,8 +757,8 @@ def schedule(args, jobs):
             # another workload) parks the surplus training jobs; they resume when it grows.
             while active > max_cpu:
                 spare = [unit for unit in running.values() if unit.get("stage") is not None
-                         and unit["stage"].state == "active" and unit["kind"] == "train"
-                         and unit["device"] == "cpu"]
+                         and unit["stage"].state == "active"
+                         and unit["kind"] in ("train", "prefetch") and unit["device"] == "cpu"]
                 if not spare:
                     break
                 unit = max(spare, key=lambda item: (group_rank(item), item["stage"].served()))

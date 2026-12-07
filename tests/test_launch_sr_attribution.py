@@ -381,3 +381,14 @@ def test_phase_one_runs_before_the_selection_and_phase_two_waits_for_it(tmp_path
     assert first[0] > 2  # and no phase two started before the receipt existed
     assert all(L.trained(job, tmp_path) and L.phase1_done(job, tmp_path) for job in jobs)
     assert not any((job.directory(tmp_path) / "config.json").exists() for job in jobs[:0])
+
+
+def test_prefetch_stages_rank_with_their_group_not_as_evaluations(tmp_path):
+    args = launcher(tmp_path, priorities=None)
+    plan = L.formal_plan(args)
+    gate = L.unit_for(next(job for job in plan if job.priority == "rma"), "prefetch")
+    rest = L.unit_for(next(job for job in plan if job.priority == "rma-rest"), "prefetch")
+    behind = L.unit_for(next(job for job in plan if job.priority == "P0-rest"), "train")
+    ahead = L.unit_for(next(job for job in plan if job.priority == "device"), "train")
+    assert L.rank(ahead, 0) < L.rank(gate, 1) < L.rank(behind, 2) < L.rank(rest, 3)
+    assert L.group_rank(rest) > L.group_rank(behind) and L.group_rank(gate) == L.GROUP_INDEX["rma"]
