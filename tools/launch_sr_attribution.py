@@ -750,8 +750,10 @@ def main(argv=None) -> int:
         raise ValueError("choose an output directory outside the code checkout")
     if not args.python.is_file():
         raise ValueError(f"Python interpreter missing: {args.python}")
-    if args.max_cpu != "auto" and int(args.max_cpu) < 1:
-        raise ValueError("--max-cpu must be positive")
+    if args.max_cpu != "auto":
+        if int(args.max_cpu) < 1:
+            raise ValueError("--max-cpu must be positive")
+        args.max_cpu = int(args.max_cpu)
     args.commit, dirty = git_state()
     if dirty:
         raise ValueError("launch from a clean checkout: jobs record the commit they ran with")
