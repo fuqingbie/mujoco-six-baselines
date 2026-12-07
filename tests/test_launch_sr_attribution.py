@@ -74,7 +74,7 @@ def launcher(tmp_path, **extra):
     args = SimpleNamespace(
         python=Path(sys.executable), output_root=tmp_path, commit="f" * 40, max_cpu=3, slots={},
         later_device="cpu", priorities="P0", selection_file=None, run=True, share=0,
-        slice_minutes=30.0, snapshot_every=500_000)
+        slice_minutes=30.0, snapshot_every=500_000, group_device=[])
     for key, value in extra.items():
         setattr(args, key, value)
     return args
@@ -276,3 +276,13 @@ def test_training_stages_leave_snapshots_for_sr_arms_only(tmp_path):
         assert ("--snapshot-every" in command) == job.algo.startswith(("sr_", "attr_"))
     fixed = L.formal_plan(launcher(tmp_path, priorities="rma", selection_file=tmp_path / "s.json"))
     assert not any("--snapshot-every" in L.command(args, job, "train") for job in fixed)
+
+
+def test_one_group_can_wait_for_the_gpus_while_the_others_use_cpus(tmp_path):
+    args = launcher(tmp_path, priorities="P1,seeds,P2", later_device="cpu",
+                    group_device=["seeds=cuda"])
+    jobs = L.formal_plan(args)
+    assert {job.device for job in jobs if job.priority == "seeds"} == {"cuda"}
+    assert {job.device for job in jobs if job.priority != "seeds"} == {"cpu"}
+    with pytest.raises(ValueError, match="choose cpu or cuda"):
+        L.formal_plan(launcher(tmp_path, group_device=["seeds=gpu"]))

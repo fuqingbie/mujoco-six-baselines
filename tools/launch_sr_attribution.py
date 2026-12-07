@@ -66,7 +66,10 @@ ENV = dict(OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", O
            MKL_DYNAMIC="FALSE", MUJOCO_GL="disable", PYTHONDONTWRITEBYTECODE="1",
            PYTHONUNBUFFERED="1", CUDA_MPS_PIPE_DIRECTORY="/tmp/mjb-no-mps")
 SHA256 = re.compile(r"[0-9a-f]{64}").fullmatch
-# (priority, protocol, arms, seeds, training device).  Order = dispatch order.
+# (priority, protocol, arms, seeds, training device).  Order = dispatch order.  "later" in
+# the last field means the device is chosen at launch: --later-device, or --group-device for
+# one group (for example the seed extensions may wait for the GPUs while the others use CPUs).
+LATER = "later"
 GROUPS = (
     ("P0", "sr_attribution", ("attr_nopert", "attr_plain_pert", "attr_plain"), SEEDS, "cpu"),
     ("rma", "rma_fixed", ("rma_fixed", "rma_fixed_pert"), SEEDS, "cpu"),
@@ -506,6 +509,12 @@ def formal_plan(args):
     from mujoco_baselines.run import sr
     wanted = set(args.priorities.split(",")) if args.priorities else None
     jobs, skipped = [], []
+    devices = {group[0]: args.later_device for group in GROUPS if group[4] == LATER}
+    for choice in args.group_device:
+        label, _, device = choice.partition("=")
+        if label not in devices or device not in ("cpu", "cuda"):
+            raise ValueError(f"--group-device {choice}: choose cpu or cuda for one of {sorted(devices)}")
+        devices[label] = device
     for priority, protocol, arms, seeds, device in GROUPS:
         if wanted is not None and priority not in wanted:
             continue
@@ -522,7 +531,7 @@ def formal_plan(args):
                 for seed in seeds:
                     jobs.append(Job(
                         protocol, arm, task, seed, modes,
-                        device if device != "later" else args.later_device,
+                        device if device != LATER else devices[priority],
                         args.selection_file if protocol == sr.RMA_FIXED_PROTOCOL else None,
                         priority=priority))
     if skipped:
@@ -853,7 +862,9 @@ def main(argv=None) -> int:
     parser.add_argument("--slots", action="append", type=parse_slots, default=[])
     parser.add_argument("--max-cpu", default="auto", help="integer or auto")
     parser.add_argument("--later-device", choices=("cpu", "cuda"), default="cpu",
-                        help="training device of the groups marked 'later'")
+                        help="training device of the groups whose device is chosen at launch")
+    parser.add_argument("--group-device", action="append", default=[], metavar="GROUP=DEVICE",
+                        help="training device of one such group (e.g. seeds=cuda)")
     parser.add_argument("--priorities", help="comma-separated group labels to include")
     parser.add_argument("--selection-file", type=Path)
     parser.add_argument("--code-root", type=Path, default=ROOT,
@@ -898,9 +909,11 @@ def main(argv=None) -> int:
     if not jobs:
         raise ValueError("no job in the plan")
     pending = sum(len(initial_units(job, args.output_root)) for job in jobs)
+    devices = sorted({(job.priority, job.device) for job in jobs if job.priority in {
+        group[0] for group in GROUPS if group[4] == LATER}})
     print(f"commit {args.commit}; {len(jobs)} job(s), {pending} stage(s) to run; "
           f"CPU limit {args.max_cpu}; GPU slots {args.slots or 'none'}; "
-          f"groups marked 'later' train on {args.later_device}")
+          f"launch-time devices {devices}")
     for job in jobs:
         units = initial_units(job, args.output_root)
         print(f"{'todo' if units else 'done'} {job.priority:7s} {job.key} {job.device} "
