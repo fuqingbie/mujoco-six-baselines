@@ -204,3 +204,5 @@ python -m mujoco_baselines.phase_a.rmbpo_eval <mbpo|rmbpo> <task>
 **资源**：DEV 选择运行期间，调度器的 CPU 上限是 36（本线合计 60，其余 24 个是 DEV 作业）；DEV 结束后为 60，no-beta 释放 GPU 后再加 8 个 GPU 训练进程。
 
 **过程中的一次故障（已处理，不影响任何作业）**：22:06–22:24 之间两次重启调度器时，新调度器没有接管上一个调度器已经启动的阶段一进程，于是为同一作业重复启动，重复进程因作业锁被占用而立即退出，在 `launcher-state.jsonl` 里留下 36 条 FAILED 记录（见 `results/FAILED-ROWS-20261207-phase-one-duplicates.md`）。调度器随后改为同时按进程扫描接管阶段一进程，22:24 一次接管 74 个在跑阶段，此后没有新的失败记录。
+- 12-08 07:31，no-beta 第一波的 8 个检查点（HalfCheetah 种子 0–4、Hopper 种子 0–2）完成补充评估：表征干预四种模式和三个外部扰动族，共 56 个键，规则为 β=1。每个检查点的自检（前 3 格）和干预首遍都与存档逐位相等。清单现有 363 个键。
+- C7（Full − no-beta，即 β 在训练与推理中的总效应）的阶段性读数：Hopper +318 [−96, 733]（no-beta 只有 3 个种子），HalfCheetah +397 [−835, 1,629]（5 个种子），Welch 检验均不显著；Walker2d 的 no-beta 尚未完成。no-beta 自身对表征的依赖与 Full 同向：z 置零后回报接近 0，冻结为名义均值 z 后 Hopper −451、HalfCheetah −347。
