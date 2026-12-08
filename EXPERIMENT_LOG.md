@@ -264,3 +264,5 @@ python -m mujoco_baselines.phase_a.rmbpo_eval <mbpo|rmbpo> <task>
 3. C7 的 Walker2d 一列缺失（no-beta 的 Walker2d 作业仍在训练）。
 
 **按分支 II 做的调整（06:10）**：调度顺序改为 `attr_plain_pert` → 设备对照 → 正式 RMA（种子 0–2）→ `attr_plain`、`attr_nopert` → `attr_labelenc` → 正式 RMA 种子 3、4 → 补种子 → P2 → `attr_nohist` → 两阶段诊断。即 P1 只保留 `attr_labelenc` 和补种子，`attr_nohist` 移到最后但不取消。同时启动了判定门各臂的补充评估（`attr_plain_pert` 的表征干预、外部扰动网格和学习曲线快照；两个 RMA 臂的外部扰动网格）。
+- 12-09 06:10，调度顺序调整后，RMA+ 补种子的作业（`sr_rma_plus` 的 HalfCheetah 种子 3、4，另有 4 个尚未启动）在启动时立即失败："sr_rma_plus requires the sr_rma_plus protocol"。原因是冻结提交 `8010171` 的正式校验只允许 RMA+ 算法运行在原来的 `sr_rma_plus` 协议下，没有把为种子 3、4 新增的 `sr_rma_plus_v2` 协议算进去；任何作业目录都没有被写入。
+- 修复方式是只给这一个协议做第二次冻结：提交 `66fa816`（相对 `8010171` 只改了 `mujoco_baselines/run/sr.py` 里这一处校验，训练相关代码逐文件相同），全量回归 196/196 通过，标签 `sr-rma-plus-v2` 移到这个提交；其余三个标签仍指向 `8010171`。RMA+ 补种子的作业从第二个冻结克隆 `/root/sr-attribution/frozen-c2` 运行，其它协议继续用第一个克隆，各自的回执记录各自的提交。调度器为此增加了 `--code-root-for PROTOCOL=PATH`。06:44 调度器重启，待补种子的作业排上队；在该克隆上核对过，种子 3、4 通过全部正式校验，配置哈希（`a7de46fd…`）与首批 RMA+ 相同。
