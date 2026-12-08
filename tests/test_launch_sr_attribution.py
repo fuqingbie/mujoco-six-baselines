@@ -420,6 +420,8 @@ def test_phase_one_processes_are_adopted_even_without_a_pid_file(tmp_path, monke
 
 
 def test_a_dev_job_is_done_when_its_checkpoint_has_a_receipt(tmp_path):
+    (tmp_path / "c.json").write_text(json.dumps(dict(  # a DEV candidate
+        batch_size=256, adapter_lr=0.001, history_length=50, context_norm=True, obs_norm=True)))
     job = L.Job("sr_dev", "rma_tuned", "hopper", 100, config=tmp_path / "c.json")
     assert not L.dev_evaluated(job, tmp_path)
     manifest = tmp_path / "reports" / "sr_rma" / "sr_dev.jsonl"
