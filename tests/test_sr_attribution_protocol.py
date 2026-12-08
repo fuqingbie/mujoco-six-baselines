@@ -225,3 +225,17 @@ def test_snapshot_interval_is_a_runtime_key(tmp_path, frozen, monkeypatch):
     assert sr_rma._signature("hopper", 0, without) == sr_rma._signature("hopper", 0, with_snapshots)
     with pytest.raises(ValueError, match="positive step count"):
         sr.run(arguments(root, sr.ATTRIBUTION_PROTOCOL, "attr_nopert", extra=("--snapshot-every", "0")))
+
+
+def test_rma_plus_seed_extension_passes_the_formal_checks(tmp_path, frozen, monkeypatch):
+    """Seeds 3 and 4 of RMA+ run under their own protocol (the first RMA+ recipe lists 0-2)."""
+    root, checkout, git = frozen
+    received = []
+    monkeypatch.setattr(sr, "_run_locked", lambda *args: received.append(args) or 0)
+    for seed in (3, 4):
+        assert sr.run(arguments(root, sr.RMA_PLUS_V2_PROTOCOL, sr.RMA_PLUS_ALGO, seed=seed,
+                               extra=("--train-only",))) == 0
+    assert [call[3]["detach_pred_grad"] for call in received] == [True, True]
+    assert received[0][3]["lambda_probe"] == 0.0 and received[0][3]["budget"] == 3_000_000
+    with pytest.raises(ValueError, match="supports only"):  # RMA+ has no arm in the attribution protocol
+        sr.run(arguments(root, sr.ATTRIBUTION_PROTOCOL, sr.RMA_PLUS_ALGO, seed=3, mode="beta1"))

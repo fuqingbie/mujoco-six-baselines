@@ -414,8 +414,9 @@ def _validate(args, overrides, commit):
                          "sr_fixed_ablation requires test; sr_rma_plus requires test; sr_no_beta requires test; "
                          "sr_fixed_ablation_v2, sr_rma_plus_v2, sr_attribution and rma_fixed require test; "
                          "sr_smoke and sr_dev use dev")
-    if args.algo == RMA_PLUS_ALGO and args.protocol != RMA_PLUS_PROTOCOL:
-        raise ValueError(f"{RMA_PLUS_ALGO} requires the {RMA_PLUS_PROTOCOL} protocol")
+    if args.algo == RMA_PLUS_ALGO and args.protocol not in (RMA_PLUS_PROTOCOL, RMA_PLUS_V2_PROTOCOL):
+        raise ValueError(f"{RMA_PLUS_ALGO} requires the {RMA_PLUS_PROTOCOL} or the "
+                         f"{RMA_PLUS_V2_PROTOCOL} protocol")
     if args.algo in ATTRIBUTION_CHANGES and args.protocol != ATTRIBUTION_PROTOCOL:
         # A smoke run of an arm trains under sr_smoke with its committed overrides.
         if (args.protocol != "sr_smoke" or not (
