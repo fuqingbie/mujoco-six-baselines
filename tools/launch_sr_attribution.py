@@ -81,11 +81,15 @@ GROUPS = (
     # therefore starts as soon as a slot is free; phase two waits for the receipt.
     ("rma", "rma_fixed", ("rma_fixed", "rma_fixed_pert"), (0, 1, 2), "cpu"),
     ("P0-rest", "sr_attribution", ("attr_plain", "attr_nopert"), SEEDS, "cpu"),
-    ("P1", "sr_attribution", ("attr_labelenc", "attr_nohist"), SEEDS, "later"),
+    # After the decision gate read branch II on 2026-12-09 (attribution_gate.json):
+    # the recipe keeps attr_labelenc and the extra seeds in P1 and sends the rest
+    # of P1 behind P2; the fifth seeds of the repaired RMA complete the main table.
+    ("P1", "sr_attribution", ("attr_labelenc",), SEEDS, "later"),
+    ("rma-rest", "rma_fixed", ("rma_fixed", "rma_fixed_pert"), (3, 4), "cpu"),
     ("seeds", "sr_fixed_ablation_v2", ("sr_full_nodyn", "sr_full_noprobe"), (3, 4), "later"),
     ("seeds", "sr_rma_plus_v2", ("sr_rma_plus",), (3, 4), "later"),
     ("P2", "sr_attribution", ("attr_nopert_nobeta", "attr_plain_beta", "attr_nopriv"), SEEDS, "later"),
-    ("rma-rest", "rma_fixed", ("rma_fixed", "rma_fixed_pert"), (3, 4), "cpu"),
+    ("P1-late", "sr_attribution", ("attr_nohist",), SEEDS, "later"),
     ("rma-long", "rma_fixed", ("rma_fixed_long",), SEEDS, "cpu"),  # P2 diagnostic
 )
 PREFETCH_ALGOS = ("rma_fixed", "rma_fixed_pert")

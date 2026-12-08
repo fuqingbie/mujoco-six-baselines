@@ -105,7 +105,8 @@ def test_the_gate_arms_come_first_and_the_rest_follow(tmp_path):
     for job in jobs:
         if not order or order[-1] != job.priority:
             order.append(job.priority)
-    assert order == ["P0", "device", "rma", "P0-rest", "P1", "seeds", "P2", "rma-rest", "rma-long"]
+    assert order == ["P0", "device", "rma", "P0-rest", "P1", "rma-rest", "seeds", "P2", "P1-late",
+                     "rma-long"]  # the order that followed the branch II reading of the gate
     first = L.formal_plan(launcher(tmp_path, priorities="P0"))
     assert len(first) == 15 and {job.algo for job in first} == {"attr_plain_pert"}
     assert all(job.modes == ("beta1",) and job.device == "cpu" for job in first)
