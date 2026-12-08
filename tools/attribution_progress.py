@@ -172,14 +172,12 @@ def main(argv=None) -> int:
     if failures > previous:
         marker.write_text(str(failures))
         print(f"FAILED: launcher-failures.jsonl grew from {previous} to {failures}")
-        return 3
     if stalled:
         print(f"STALLED: running job(s) without a progress line for {STALL_MINUTES} minutes: {stalled}")
-        return 3
     if complete and not active and not parked:
-        print("COMPLETE")
-        return 0
-    return 0
+        print("COMPLETE")  # said even when a failure was just noticed: both facts hold
+        return 0 if not (failures > previous or stalled) else 3
+    return 3 if failures > previous or stalled else 0
 
 
 if __name__ == "__main__":
