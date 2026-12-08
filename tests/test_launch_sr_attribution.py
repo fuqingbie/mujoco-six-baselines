@@ -432,3 +432,31 @@ def test_a_dev_job_is_done_when_its_checkpoint_has_a_receipt(tmp_path):
         checkpoint=str(scored.relative_to(tmp_path)))) + "\n")
     assert L.dev_evaluated(job, tmp_path)
     assert not L.dev_evaluated(L.Job("sr_dev", "rma_tuned", "hopper", 101, config=tmp_path / "c.json"), tmp_path)
+
+
+def test_a_throttled_quota_parks_only_the_jobs_the_gate_does_not_need(tmp_path, monkeypatch):
+    args = launcher(tmp_path, max_cpu=4, priorities="P0,P0-rest")
+    plan = L.formal_plan(args)
+    jobs = [next(job for job in plan if job.algo == "attr_plain_pert")] + [
+        job for job in plan if job.algo == "attr_plain"][:2] + [
+        next(job for job in plan if job.algo == "attr_nopert")]
+    monkeypatch.setattr(FakeProcess, "wait", lambda self: (time.sleep(22), self.code)[1])
+    calls = []
+    execute, spawn = fake_tools(set(), calls)
+    monkeypatch.setattr(L, "execute", execute)
+    monkeypatch.setattr(L, "spawn", spawn)
+    hot, clock = [True], time.monotonic()
+    monkeypatch.setattr(L, "throttled_share", lambda previous: (
+        (1.0, {}) if hot[0] and time.monotonic() - clock < 9 else (0.0, {})))
+    monkeypatch.setattr(L, "GUARD_HOLD_S", 4)
+    real_wait = L.wait
+    monkeypatch.setattr(L, "wait", lambda futures, timeout, return_when: real_wait(
+        futures, 0.5, return_when))  # fast ticks
+    assert L.schedule(args, jobs) == 0
+    assert all(L.trained(job, tmp_path) for job in jobs)
+    states = [json.loads(line) for line in (tmp_path / "launcher-state.jsonl").read_text().splitlines()]
+    yielded = {row["job"] for row in states if row.get("reason") == "container quota throttled"}
+    gate = {job.key for job in jobs if job.algo == "attr_plain_pert"}
+    assert yielded and not (yielded & gate)  # lower-priority jobs gave way, never the gate arm
+    assert yielded <= {job.key for job in jobs} - gate
+    assert all(any(row["job"] == key and row["state"] == "RESUMED" for row in states) for key in yielded)

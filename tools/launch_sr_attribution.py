@@ -722,6 +722,26 @@ def record_pids(args, running):
     tmp.replace(path)
 
 
+GUARD_PROTECTS = 3   # groups P0, device and rma: the arms the decision gate reads
+GUARD_HOLD_S = 300   # a slot freed for a throttled quota stays free for this long
+
+
+def cgroup_stat():
+    try:
+        fields = Path("/sys/fs/cgroup/cpu/cpu.stat").read_text().split()
+        return dict(zip(fields[0::2], map(int, fields[1::2])))
+    except (OSError, ValueError):
+        return {}
+
+
+def throttled_share(previous):
+    """Share of the container's scheduling periods since the previous call that were throttled."""
+    current = cgroup_stat()
+    periods = current.get("nr_periods", 0) - previous.get("nr_periods", 0)
+    throttled = current.get("nr_throttled", 0) - previous.get("nr_throttled", 0)
+    return (throttled / periods if periods > 0 else 0.0), current
+
+
 def active_count(running):
     return sum(1 for unit in running.values() if unit.get("stage") is None
                or unit["stage"].state == "active")
@@ -744,6 +764,7 @@ def schedule(args, jobs):
             pending.append(unit)
     started, finished, rotated = time.monotonic(), 0, time.monotonic()
     selection_wait_announced = False
+    quota_stat, hot_ticks, guard_until = cgroup_stat(), 0, 0.0
     with ThreadPoolExecutor(max_workers=1024) as pool:
         # Stages started by an earlier scheduler of this output root keep running
         # untouched: the new scheduler adopts them and reads their receipts.
@@ -767,6 +788,27 @@ def schedule(args, jobs):
               "stage(s) adopted from an earlier scheduler", flush=True)
         while pending or running:
             max_cpu, slots, share = control(args)
+            # The no-beta batch shares the container's CPU quota with this line.  When
+            # the quota has been throttled for about half a minute, the jobs the decision
+            # gate does not read give way, lowest priority first.  The gate's own arms
+            # (P0, device control, repaired RMA) are never parked for this reason.
+            throttled, quota_stat = throttled_share(quota_stat)
+            hot_ticks = hot_ticks + 1 if throttled > 0.5 else 0 if throttled < 0.1 else hot_ticks
+            if hot_ticks >= 6:
+                yieldable = [unit for unit in running.values() if unit.get("stage") is not None
+                             and unit["stage"].state == "active"
+                             and unit["kind"] in ("train", "prefetch") and unit["device"] == "cpu"
+                             and group_rank(unit) >= GUARD_PROTECTS]
+                if yieldable:
+                    unit = max(yieldable, key=lambda item: (group_rank(item), item["stage"].served()))
+                    unit["stage"].park()
+                    note(args, dict(job=unit["job"].key, kind=unit["kind"], state="PARKED",
+                                    reason="container quota throttled"))
+                    print(f"PARK {unit['job'].key} (container quota throttled) {stamp()}", flush=True)
+                hot_ticks = 3
+                guard_until = time.monotonic() + GUARD_HOLD_S
+            if time.monotonic() < guard_until:  # a freed slot stays free for a while
+                max_cpu = min(max_cpu, active_count(running))
             parked = [unit for unit in running.values() if unit.get("stage") is not None
                       and unit["stage"].state == "parked"]
             if parked and time.monotonic() - rotated >= args.slice_minutes * 60:
