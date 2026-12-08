@@ -417,3 +417,16 @@ def test_phase_one_processes_are_adopted_even_without_a_pid_file(tmp_path, monke
         orphan.kill()
     started = [call for call in calls if call[3] == "prefetch"]
     assert [call[:3] for call in started] == [(job.algo, job.task, job.seed) for job in jobs[1:]]
+
+
+def test_a_dev_job_is_done_when_its_checkpoint_has_a_receipt(tmp_path):
+    job = L.Job("sr_dev", "rma_tuned", "hopper", 100, config=tmp_path / "c.json")
+    assert not L.dev_evaluated(job, tmp_path)
+    manifest = tmp_path / "reports" / "sr_rma" / "sr_dev.jsonl"
+    manifest.parent.mkdir(parents=True)
+    scored = job.directory(tmp_path) / "ckpt" / "final.pt"  # the receipt names the scored file
+    manifest.write_text(json.dumps(dict(
+        state="DONE", algo="rma_tuned", task="hopper", train_seed=100,
+        checkpoint=str(scored.relative_to(tmp_path)))) + "\n")
+    assert L.dev_evaluated(job, tmp_path)
+    assert not L.dev_evaluated(L.Job("sr_dev", "rma_tuned", "hopper", 101, config=tmp_path / "c.json"), tmp_path)

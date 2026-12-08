@@ -392,6 +392,7 @@ def dev_evaluated(job, root):
     manifest = Path(root) / "reports" / "sr_rma" / "sr_dev.jsonl"
     if not manifest.is_file():
         return False
+    # the receipt names the scored file, <job folder>/ckpt/final.pt
     suffix = job.directory(root).relative_to(Path(root)).parts
     with manifest.open() as handle:
         for line in handle:
@@ -400,7 +401,7 @@ def dev_evaluated(job, root):
             row = json.loads(line)
             if (row.get("state") == "DONE" and row.get("algo") == job.algo
                     and row.get("task") == job.task and str(row.get("train_seed")) == str(job.seed)
-                    and tuple(Path(str(row.get("checkpoint", ""))).parts) == suffix):
+                    and tuple(Path(str(row.get("checkpoint", ""))).parts[:len(suffix)]) == suffix):
                 return True
     return False
 

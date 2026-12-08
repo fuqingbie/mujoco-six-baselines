@@ -83,8 +83,9 @@ def scan(root, protocol):
                     / max(rows[-1]["elapsed"] - rows[-2]["elapsed"], 1e-9))
         trained = ((folder / "trained.json").is_file() and (folder / "ckpt" / "final.pt").is_file()
                    and counters.get("real_transitions") == BUDGET)
-        if protocol == "sr_dev":
-            trained = any(str(folder).endswith(checkpoint) for checkpoint in manifest)
+        if protocol == "sr_dev":  # the receipt names <job folder>/ckpt/final.pt
+            parts = folder.relative_to(Path(root)).parts
+            trained = any(tuple(Path(checkpoint).parts[:len(parts)]) == parts for checkpoint in manifest)
         evaluated = sorted(
             path.name[len("evaluation."):-len(".json")] for path in folder.glob("evaluation.*.json")
             if (read_json(path) or {}).get("state") == "DONE")
