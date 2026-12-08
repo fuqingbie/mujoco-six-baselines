@@ -327,7 +327,27 @@ def watch_unit(args, unit):
         return dict(ok=False, unit=unit, error=f"{type(err).__name__}: {err}")
 
 
-def spawn(args, cmd, device, name):
+def code_root(args, job):
+    """The checkout whose committed tag covers the job's protocol.
+
+    Every protocol's formal jobs run at the commit its tag points at.  When one
+    tag had to move (a protocol could not run at the first freeze), its jobs use
+    a second checkout; all the others keep the first one.
+    """
+    return args.code_roots.get(job.protocol, ROOT)
+
+
+def git_head(root):
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+
+def commit_of(args, job):
+    """The commit a job's receipts must name: that of its own checkout."""
+    root = args.code_roots.get(job.protocol)
+    return args.commits[job.protocol] if root is not None else args.commit
+
+
+def spawn(args, cmd, device, name, cwd=None):
     """Start one stage in the background; return its Stage."""
     logs = args.output_root / "launcher-logs"
     logs.mkdir(parents=True, exist_ok=True)
@@ -335,7 +355,7 @@ def spawn(args, cmd, device, name):
     handle = path.open("a")
     handle.write(f"\n$ {stamp()} CUDA_VISIBLE_DEVICES={device!r} {shlex.join(cmd)}\n")
     handle.flush()
-    return Stage(subprocess.Popen(cmd, cwd=ROOT, env=environment(device), stdout=handle,
+    return Stage(subprocess.Popen(cmd, cwd=cwd or ROOT, env=environment(device), stdout=handle,
                                   stderr=subprocess.STDOUT, start_new_session=True), handle, path)
 
 
@@ -430,7 +450,7 @@ def validate(args, job, stage, mode=None):
         raise ValueError(f"receipt missing: {path.name}")
     row = read_json(path)
     common = dict(protocol=job.protocol, algo=job.algo, task=job.task, train_seed=job.seed,
-                  commit=args.commit, real_transitions=BUDGET)
+                  commit=commit_of(args, job), real_transitions=BUDGET)
     if stage == "train":
         digest = row.get("checkpoint_sha256")
         if any(row.get(name) != value for name, value in common.items()) or not SHA256(str(digest)):
@@ -659,7 +679,8 @@ def run_unit(args, unit):
     job = unit["job"]
     try:
         if unit["kind"] == "prefetch":
-            stage = spawn(args, command(args, job, "prefetch"), "cpu", f"{job.key}.prefetch")
+            stage = spawn(args, command(args, job, "prefetch"), "cpu", f"{job.key}.prefetch",
+                          cwd=code_root(args, job))
             unit["stage"] = stage
             code = stage.wait()
             if code:
@@ -669,7 +690,8 @@ def run_unit(args, unit):
         if unit["kind"] == "train":
             if conflict := device_conflict(args, job):
                 raise ValueError(f"{job.algo} already trains on another device class: {conflict}")
-            stage = spawn(args, command(args, job, "train"), unit["device"], f"{job.key}.train")
+            stage = spawn(args, command(args, job, "train"), unit["device"], f"{job.key}.train",
+                          cwd=code_root(args, job))
             if unit.get("park_first"):
                 stage.park()
             unit["stage"] = stage  # the scheduler parks and resumes through this handle
@@ -687,7 +709,8 @@ def run_unit(args, unit):
         for mode in unit["modes"]:
             if evaluated(job, args.output_root, mode):
                 continue
-            stage = spawn(args, command(args, job, "eval", mode), "cpu", f"{job.key}.eval.{mode}")
+            stage = spawn(args, command(args, job, "eval", mode), "cpu", f"{job.key}.eval.{mode}",
+                          cwd=code_root(args, job))
             unit["stage"] = stage
             code = stage.wait()
             if code:
@@ -986,9 +1009,9 @@ def rma_dev(args, jobs):
 # entry point                                                                  #
 # --------------------------------------------------------------------------- #
 def git_state():
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    dirty = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()
-    return commit, dirty
+    """(commit of the main checkout, dirty flag over the main checkout)."""
+    dirty = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True)
+    return git_head(ROOT), dirty
 
 
 def parse_slots(value):
@@ -1023,6 +1046,9 @@ def main(argv=None) -> int:
                         help="training device of one such group (e.g. seeds=cuda)")
     parser.add_argument("--priorities", help="comma-separated group labels to include")
     parser.add_argument("--selection-file", type=Path)
+    parser.add_argument("--code-root-for", action="append", default=[], metavar="PROTOCOL=PATH",
+                        help="checkout whose tag covers one protocol (repeatable); the other "
+                             "protocols run from --code-root")
     parser.add_argument("--code-root", type=Path, default=ROOT,
                         help="checkout whose jobs run (default: the repository of this tool). The "
                              "tool itself may live in a newer checkout: formal jobs must start "
@@ -1037,6 +1063,15 @@ def main(argv=None) -> int:
     args.python, args.output_root = args.python.absolute(), args.output_root.resolve()
     ROOT = args.code_root.resolve()
     sys.path.insert(0, str(ROOT))  # lazy imports read the frozen package and its recipes
+    args.code_roots = {}
+    for choice in args.code_root_for:
+        protocol, _, path = choice.partition("=")
+        if not path or protocol in args.code_roots:
+            raise ValueError(f"--code-root-for {choice}: use PROTOCOL=PATH once per protocol")
+        args.code_roots[protocol] = Path(path).resolve()
+    for protocol, path in args.code_roots.items():
+        if not (path / "mujoco_baselines").is_dir():
+            raise ValueError(f"--code-root-for {protocol}: {path} is not a checkout")
     if args.output_root.is_relative_to(ROOT) or ROOT.is_relative_to(args.output_root):
         raise ValueError("choose an output directory outside the code checkout")
     if not args.python.is_file():
@@ -1045,7 +1080,17 @@ def main(argv=None) -> int:
         if int(args.max_cpu) < 1:
             raise ValueError("--max-cpu must be positive")
         args.max_cpu = int(args.max_cpu)
+    args.commits = {}
     args.commit, dirty = git_state()
+    dirty += "".join(subprocess.check_output(["git", "status", "--porcelain"], cwd=path, text=True)
+                     for path in args.code_roots.values())
+    for protocol, path in args.code_roots.items():
+        args.commits[protocol] = git_head(path)
+        tag = {"sr_rma_plus_v2": "sr-rma-plus-v2"}.get(protocol)
+        if tag and subprocess.check_output(
+                ["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"],
+                cwd=path, text=True).strip() != args.commits[protocol]:
+            raise ValueError(f"{path}: HEAD is not tagged {tag}")
     if dirty:
         raise ValueError("launch from a clean checkout: jobs record the commit they ran with")
     if args.mode == "rma-dev":

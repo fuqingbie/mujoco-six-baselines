@@ -36,7 +36,7 @@ def fake_tools(failures, calls):
     """Stands in for real stages: writes the receipts the scheduler validates."""
     execute = fake_execute(failures, calls)
 
-    def spawn(args, cmd, device, name):
+    def spawn(args, cmd, device, name, cwd=None):
         code, log = execute(args, cmd, device, name)
         return L.Stage(FakeProcess(code), SimpleNamespace(close=lambda: None), log)
 
@@ -93,7 +93,8 @@ def launcher(tmp_path, **extra):
     args = SimpleNamespace(
         python=Path(sys.executable), output_root=tmp_path, commit="f" * 40, max_cpu=3, slots={},
         later_device="cpu", priorities="P0", selection_file=None, run=True, share=0,
-        slice_minutes=30.0, snapshot_every=500_000, group_device=[])
+        slice_minutes=30.0, snapshot_every=500_000, group_device=[], code_roots={},
+        commits={})
     for key, value in extra.items():
         setattr(args, key, value)
     return args
@@ -461,3 +462,21 @@ def test_a_throttled_quota_parks_only_the_jobs_the_gate_does_not_need(tmp_path, 
     assert yielded and not (yielded & gate)  # lower-priority jobs gave way, never the gate arm
     assert yielded <= {job.key for job in jobs} - gate
     assert all(any(row["job"] == key and row["state"] == "RESUMED" for row in states) for key in yielded)
+
+
+def test_one_protocol_can_run_from_a_second_checkout(tmp_path):
+    """A tag that had to move sends only its own protocol to the second checkout."""
+    second = tmp_path / "second"
+    (second / "mujoco_baselines").mkdir(parents=True)
+    subprocess.run(["git", "init", "--quiet"], cwd=second, check=True)
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "commit", "--quiet", "--allow-empty", "-m", "second freeze"], cwd=second, check=True)
+    args = launcher(tmp_path)
+    args.code_roots = {"sr_rma_plus_v2": second}
+    args.commits = {"sr_rma_plus_v2": L.git_head(second)}
+    plan = L.formal_plan(launcher(tmp_path, priorities="rma,seeds", selection_file=tmp_path / "s.json"))
+    plus = next(job for job in plan if job.protocol == "sr_rma_plus_v2")
+    fixed = next(job for job in plan if job.protocol == "rma_fixed")
+    assert L.code_root(args, plus) == second and L.code_root(args, fixed) == L.ROOT
+    assert L.commit_of(args, plus) == L.git_head(second)
+    assert L.commit_of(args, fixed) == args.commit  # every other protocol keeps the first
