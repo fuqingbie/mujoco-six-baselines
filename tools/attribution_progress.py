@@ -165,8 +165,18 @@ def main(argv=None) -> int:
             failures += sum(1 for line in path.read_text().splitlines() if '"state": "FAILED"' in line)
     marker = Path(root) / ".progress-watch"
     previous = int(marker.read_text()) if marker.is_file() else 0
-    stalled = [job["folder"].name for job in jobs if job["state"] in ("R", "S") and not job["trained"]
-               and job["mtime"] and time.time() - job["mtime"] > STALL_MINUTES * 60]
+    # A job resumed after a long pause has an old progress line until its next one
+    # arrives, so a stall only counts when the same job looks stalled on two passes.
+    suspect = {f"{job['algo']}/{job['task']}/{job['seed']}" for job in jobs
+               if job["state"] in ("R", "S") and not job["trained"] and job["mtime"]
+               and time.time() - job["mtime"] > STALL_MINUTES * 60}
+    previous_path = Path(root) / ".progress-stalled.json"
+    try:
+        previous = set(json.loads(previous_path.read_text()))
+    except (OSError, ValueError):
+        previous = set()
+    previous_path.write_text(json.dumps(sorted(suspect)))
+    stalled = sorted(suspect & previous)
     print(f"{total:,}/{capacity:,} steps ({total / capacity:.1%}); {active} stage(s) active, "
           f"{parked} parked; scheduler {'alive' if launcher and process_state(launcher) else 'not recorded'}")
     if failures > previous:
