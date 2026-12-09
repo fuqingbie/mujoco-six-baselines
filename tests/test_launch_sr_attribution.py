@@ -106,8 +106,8 @@ def test_the_gate_arms_come_first_and_the_rest_follow(tmp_path):
     for job in jobs:
         if not order or order[-1] != job.priority:
             order.append(job.priority)
-    assert order == ["P0", "device", "rma", "P0-rest", "P1", "rma-rest", "seeds", "P2", "P1-late",
-                     "rma-long"]  # the order that followed the branch II reading of the gate
+    assert order == ["P0", "device", "rma", "P0-rest", "P1", "rma-rest", "seeds", "P2", "P2-gpu",
+                     "P1-late", "rma-long"]  # the order that followed the branch II reading of the gate
     first = L.formal_plan(launcher(tmp_path, priorities="P0"))
     assert len(first) == 15 and {job.algo for job in first} == {"attr_plain_pert"}
     assert all(job.modes == ("beta1",) and job.device == "cpu" for job in first)
@@ -480,3 +480,11 @@ def test_one_protocol_can_run_from_a_second_checkout(tmp_path):
     assert L.code_root(args, plus) == second and L.code_root(args, fixed) == L.ROOT
     assert L.commit_of(args, plus) == L.git_head(second)
     assert L.commit_of(args, fixed) == args.commit  # every other protocol keeps the first
+
+
+def test_the_unstarted_privileged_critic_arm_can_take_the_gpus(tmp_path):
+    jobs = L.formal_plan(launcher(tmp_path, priorities="P2,P2-gpu", later_device="cpu",
+                                  group_device=["P2-gpu=cuda"]))
+    assert {job.device for job in jobs if job.algo == "attr_nopriv"} == {"cuda"}
+    assert len([job for job in jobs if job.algo == "attr_nopriv"]) == 15
+    assert {job.device for job in jobs if job.algo != "attr_nopriv"} == {"cpu"}

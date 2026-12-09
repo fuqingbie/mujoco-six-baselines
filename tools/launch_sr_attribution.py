@@ -88,7 +88,10 @@ GROUPS = (
     ("rma-rest", "rma_fixed", ("rma_fixed", "rma_fixed_pert"), (3, 4), "cpu"),
     ("seeds", "sr_fixed_ablation_v2", ("sr_full_nodyn", "sr_full_noprobe"), (3, 4), "later"),
     ("seeds", "sr_rma_plus_v2", ("sr_rma_plus",), (3, 4), "later"),
-    ("P2", "sr_attribution", ("attr_nopert_nobeta", "attr_plain_beta", "attr_nopriv"), SEEDS, "later"),
+    ("P2", "sr_attribution", ("attr_nopert_nobeta", "attr_plain_beta"), SEEDS, "later"),
+    # attr_nopriv had not started when the GPUs were released, so it can be the one
+    # arm that trains there (device-matched with Full, which was trained on CUDA).
+    ("P2-gpu", "sr_attribution", ("attr_nopriv",), SEEDS, "later"),
     ("P1-late", "sr_attribution", ("attr_nohist",), SEEDS, "later"),
     ("rma-long", "rma_fixed", ("rma_fixed_long",), SEEDS, "cpu"),  # P2 diagnostic
 )
