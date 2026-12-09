@@ -170,13 +170,13 @@ def main(argv=None) -> int:
     suspect = {f"{job['algo']}/{job['task']}/{job['seed']}" for job in jobs
                if job["state"] in ("R", "S") and not job["trained"] and job["mtime"]
                and time.time() - job["mtime"] > STALL_MINUTES * 60}
-    previous_path = Path(root) / ".progress-stalled.json"
+    suspects_path = Path(root) / ".progress-stalled.json"
     try:
-        previous = set(json.loads(previous_path.read_text()))
+        last_pass = set(json.loads(suspects_path.read_text()))
     except (OSError, ValueError):
-        previous = set()
-    previous_path.write_text(json.dumps(sorted(suspect)))
-    stalled = sorted(suspect & previous)
+        last_pass = set()
+    suspects_path.write_text(json.dumps(sorted(suspect)))
+    stalled = sorted(suspect & last_pass)
     print(f"{total:,}/{capacity:,} steps ({total / capacity:.1%}); {active} stage(s) active, "
           f"{parked} parked; scheduler {'alive' if launcher and process_state(launcher) else 'not recorded'}")
     if failures > previous:
