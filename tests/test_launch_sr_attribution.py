@@ -1,7 +1,9 @@
 """The attribution launcher: plan, scheduling with receipts, failure isolation and resume."""
 import hashlib
 import json
+import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -512,3 +514,39 @@ def test_cpu_jobs_and_gpu_jobs_do_not_crowd_each_other_out(tmp_path, monkeypatch
     states = [json.loads(line) for line in (tmp_path / "launcher-state.jsonl").read_text().splitlines()]
     preempted = [row["job"] for row in states if row["state"] == "PARKED" and "for_job" in row]
     assert not [key for key in preempted if key.startswith("attr_nopriv")]  # never for a CPU job
+
+
+def test_a_parked_gpu_stage_does_not_hold_its_slot_and_is_resumed(tmp_path, monkeypatch):
+    """A GPU stage parked by an earlier scheduler is adopted as parked and resumes."""
+    args = launcher(tmp_path, max_cpu=3, priorities="P2-gpu", later_device="cpu",
+                    group_device=["P2-gpu=cuda"])
+    args.slots = {"0": 1, "1": 1}
+    plan = L.formal_plan(args)
+    jobs = [job for job in plan if job.algo == "attr_nopriv"][:2]
+    parked_job, other = jobs
+    folder = parked_job.directory(tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "config.json").write_text(json.dumps({"device": "cuda"}))
+    sleeper = subprocess.Popen(  # a phase-two stage of an earlier scheduler, parked
+        [sys.executable, "-c", "import time; time.sleep(14)", "-m", "mujoco_baselines.run.job",
+         "sr_attribution", parked_job.algo, parked_job.task, str(parked_job.seed)],
+        env=dict(os.environ, CUDA_VISIBLE_DEVICES="0"))
+    time.sleep(1)
+    os.kill(sleeper.pid, signal.SIGSTOP)
+    try:
+        (tmp_path / "launcher-pids.json").write_text(json.dumps(
+            {"stages": {f"{parked_job.key}.train": sleeper.pid}}))
+        calls = []
+        execute, spawn = fake_tools(set(), calls)
+        monkeypatch.setattr(L, "execute", execute)
+        monkeypatch.setattr(L, "spawn", spawn)
+        assert L.schedule(args, jobs) == 1  # the sleeper ends without a receipt: one failure
+    finally:
+        sleeper.kill()
+    assert [call[4] for call in calls if call[3] == "train"] == ["1"]  # the free GPU, at once
+    states = [json.loads(line) for line in (tmp_path / "launcher-state.jsonl").read_text().splitlines()]
+    resumed = [row for row in states if row["state"] == "RESUMED" and row["job"] == parked_job.key]
+    assert len(resumed) == 1
+    unit = dict(device="0", stage=SimpleNamespace(state="parked"))
+    active = dict(unit, stage=SimpleNamespace(state="active"))
+    assert L.gpu_in_use({"a": unit}) == {} and L.gpu_in_use({"a": active}) == {"0": 1}

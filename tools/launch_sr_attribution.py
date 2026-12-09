@@ -772,6 +772,20 @@ def throttled_share(previous):
     return (throttled / periods if periods > 0 else 0.0), current
 
 
+def is_running(unit):
+    """A stage counts against its resource while it runs; a parked one does not."""
+    return unit.get("stage") is None or unit["stage"].state == "active"
+
+
+def gpu_in_use(running):
+    return collections.Counter(unit["device"] for unit in running.values()
+                              if unit["device"] != "cpu" and is_running(unit))
+
+
+def cpu_in_use(running):
+    return sum(1 for unit in running.values() if unit["device"] == "cpu" and is_running(unit))
+
+
 def active_count(running):
     return sum(1 for unit in running.values() if unit.get("stage") is None
                or unit["stage"].state == "active")
@@ -842,10 +856,8 @@ def schedule(args, jobs):
             # can neither crowd GPU jobs out nor be crowded out by them.
             gpu_capacity = sum(slots.values()) if slots else 0
             cpu_budget = max(0, max_cpu - gpu_capacity) if gpu_capacity else max_cpu
-            gpu_used = collections.Counter(unit["device"] for unit in running.values()
-                                          if unit["device"] != "cpu")
-            cpu_active = sum(1 for unit in running.values() if unit["device"] == "cpu" and (
-                unit.get("stage") is None or unit["stage"].state == "active"))
+            gpu_used = gpu_in_use(running)
+            cpu_active = cpu_in_use(running)
             if time.monotonic() < guard_until:  # a slot freed for a throttled quota stays free
                 cpu_budget = min(cpu_budget, cpu_active)
             parked = [unit for unit in running.values() if unit.get("stage") is not None
