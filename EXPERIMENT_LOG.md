@@ -298,3 +298,30 @@ python -m mujoco_baselines.phase_a.rmbpo_eval <mbpo|rmbpo> <task>
   - C4：单独换训练配方（batch 256、观测归一化、单阶段 300 万步，不带历史、β、D）在三个任务上都没有显著改变回报；Hopper 上还低于原 RMA。
   - C7：β 在训练和推理中的总效应在三个任务上都不显著。
   - C1（有适配时 D 的贡献，Full − `attr_nopert`）仍要等 `attr_nopert` 训练完。
+
+## 16. 判定门 G-P0 的完整读数（2026-12-10 04:58，北京时间）
+
+修复版 RMA 的两个臂补齐到 5 个种子后，判定门的输入全部完整（Full、`attr_plain_pert`、`rma_fixed`、`rma_fixed_pert` 各 5 个种子）。快照：`report/snapshots/attribution_gate_20261210T0458_complete_branchII.json`、`attribution_tables_20261210T0458.md`。
+
+**结论不变：分支 II。** C3 = Full − `attr_plain_pert`（这一对比在首次读数时已是 5 个种子，数字相同）：Hopper +80 [−473, 634]、HalfCheetah +419 [−830, 1,668]、Walker2d +1,979 [1,346, 2,612]（Holm 校正后 p=0.001）。只有 Walker2d 满足分支 I 的条件。
+
+**随种子补齐而更新的两个对比**（各 5 个种子，Welch 检验）：
+
+| 对比 | Hopper | HalfCheetah | Walker2d |
+|---|---|---|---|
+| C5 `rma_fixed` − 原 RMA | −253 [−435, −71] | +1,164 [−338, 2,666] | +418 [−876, 1,712] |
+| C6 Full − `rma_fixed_pert` | +760 [395, 1,126] | +333 [−864, 1,529] | +1,196 [327, 2,066] |
+
+- C5：修复后的 RMA 在 Hopper 上低于原 RMA（p=0.016），在另外两个任务上没有显著差别。3 个种子时 HalfCheetah 上的差值是 +1,642（p=0.04），补到 5 个种子后是 +1,164（p=0.11），不再显著。
+- C6（"相对 RMA 的提升"的合规口径）：Full 高于带动作增益扰动的修复版 RMA，Hopper p=0.0016、Walker2d p=0.014、HalfCheetah p=0.52。在这一个对比的 3 个任务内做 Holm 校正，Hopper 和 Walker2d 显著；按任务书对整张表做 Holm 校正，只有 Hopper 仍显著。
+
+**关于 D 的两种校正口径（需要用户定夺）。** C2 = `attr_plain_pert` − `attr_plain` 在 Hopper 上为 +1,186 [500, 1,871]，p=0.004。
+- 只在这一个对比的 3 个任务内校正：校正后 p=0.012，显著。冻结的报告代码按这一口径给出"判定门"结论，因此在报告里写的是"D 在 Hopper 上显著，按配方的固定条款应作为核心组件写进论文"。
+- 按任务书 A6 的规定，对整张表的全部"任务 × 对比"一起校正：校正后约 p=0.094，不显著。
+- 本日志上一节写的是"不算显著"，用的是第二种口径，没有说明存在第一种口径，这里更正。
+
+**仍未完成、会影响上面结论的两项**
+1. 设备对照 `attr_full_cpu`（Full 配置在 CPU 上训练，种子 0–1）约完成 76%。C3 左边的 Full 在 CUDA 上训练、右边的 `attr_plain_pert` 在 CPU 上训练，对照出来之前不能排除设备差异。
+2. C1（Full − `attr_nopert`，有适配时 D 的贡献）要等 `attr_nopert` 训练完（约完成 56%）。
+
+C7（Full − no-beta）补到 5 个种子后：Hopper +376 [−24, 776]、HalfCheetah +397 [−835, 1,629]、Walker2d +373 [−601, 1,346]，都不显著。
