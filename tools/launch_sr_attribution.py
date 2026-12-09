@@ -837,16 +837,27 @@ def schedule(args, jobs):
                     print(f"PARK {unit['job'].key} (container quota throttled) {stamp()}", flush=True)
                 hot_ticks = 3
                 guard_until = time.monotonic() + GUARD_HOLD_S
-            if time.monotonic() < guard_until:  # a freed slot stays free for a while
-                max_cpu = min(max_cpu, active_count(running))
+            # Two resources are counted apart.  CPU stages share the CPU limit; when
+            # GPU trainers exist their cores are reserved out of it, so that CPU jobs
+            # can neither crowd GPU jobs out nor be crowded out by them.
+            gpu_capacity = sum(slots.values()) if slots else 0
+            cpu_budget = max(0, max_cpu - gpu_capacity) if gpu_capacity else max_cpu
+            gpu_used = collections.Counter(unit["device"] for unit in running.values()
+                                          if unit["device"] != "cpu")
+            cpu_active = sum(1 for unit in running.values() if unit["device"] == "cpu" and (
+                unit.get("stage") is None or unit["stage"].state == "active"))
+            if time.monotonic() < guard_until:  # a slot freed for a throttled quota stays free
+                cpu_budget = min(cpu_budget, cpu_active)
             parked = [unit for unit in running.values() if unit.get("stage") is not None
                       and unit["stage"].state == "parked"]
             if parked and time.monotonic() - rotated >= args.slice_minutes * 60:
-                # Parked jobs of a group take turns with the running ones of the same group.
+                # Parked jobs of a group take turns with the running ones of the same
+                # group on the same resource.
                 for unit in sorted(parked, key=lambda item: item["stage"].served()):
                     donors = [other for other in running.values() if other.get("stage") is not None
                               and other["stage"].state == "active"
-                              and other["job"].priority == unit["job"].priority]
+                              and other["job"].priority == unit["job"].priority
+                              and other["device"] == unit["device"]]
                     if donors:
                         donor = max(donors, key=lambda item: item["stage"].served())
                         donor["stage"].park()
@@ -856,10 +867,9 @@ def schedule(args, jobs):
                         print(f"ROTATE resume {unit['job'].key}, park {donor['job'].key} {stamp()}",
                               flush=True)
                 rotated = time.monotonic()
-            active = active_count(running)
             # A limit that shrank (launcher-control.json after the quota was shared with
-            # another workload) parks the surplus training jobs; they resume when it grows.
-            while active > max_cpu:
+            # another workload) parks the surplus CPU training jobs; they resume when it grows.
+            while cpu_active > cpu_budget:
                 spare = [unit for unit in running.values() if unit.get("stage") is not None
                          and unit["stage"].state == "active"
                          and unit["kind"] in ("train", "prefetch") and unit["device"] == "cpu"]
@@ -867,12 +877,10 @@ def schedule(args, jobs):
                     break
                 unit = max(spare, key=lambda item: (group_rank(item), item["stage"].served()))
                 unit["stage"].park()
-                active -= 1
+                cpu_active -= 1
                 note(args, dict(job=unit["job"].key, kind="train", state="PARKED",
-                                reason="cpu limit", limit=max_cpu))
-                print(f"PARK {unit['job'].key} (cpu limit {max_cpu}) {stamp()}", flush=True)
-            gpu_used = collections.Counter(unit["device"] for unit in running.values()
-                                          if unit["device"] != "cpu")
+                                reason="cpu limit", limit=cpu_budget))
+                print(f"PARK {unit['job'].key} (cpu limit {cpu_budget}) {stamp()}", flush=True)
             # Pending and parked stages compete for capacity in one order: evaluations
             # first, then training by group, longest task first, seeds and arms interleaved.
             candidates = [(rank(unit, unit["order"]), unit["order"], False, unit) for unit in pending]
@@ -880,6 +888,12 @@ def schedule(args, jobs):
             heapq.heapify(candidates)
             placed, evaluation_waiting = set(), False  # unplaced candidates simply stay pending
             waiting_for_selection = set()
+
+            def running_on(device):
+                return [other for other in running.values() if other.get("stage") is not None
+                        and other["stage"].state == "active"
+                        and other["kind"] in ("train", "prefetch") and other["device"] == device]
+
             while candidates:
                 _, _, is_parked, unit = heapq.heappop(candidates)
                 job, kind = unit["job"], unit["kind"]
@@ -889,15 +903,28 @@ def schedule(args, jobs):
                     continue  # phase two starts once the DEV selection receipt exists
                 if is_parked and unit["stage"].state != "parked":
                     continue  # resumed by the rotation above in this very tick
-                device = "cpu" if is_parked else unit["device"]
-                if device != "cpu":  # CUDA job: needs a slot on one of the configured GPUs
-                    free = [name for name, count in slots.items() if gpu_used[name] < count]
+                if is_parked:  # a parked process keeps the device it was started on
+                    device = unit["device"]
+                else:
+                    device = unit["device"]
+                if device != "cpu":  # a CUDA stage needs a slot on its GPU
+                    free = (gpu_used[device] < slots[device]) if is_parked else any(
+                        gpu_used[name] < count for name, count in slots.items())
                     if not free:
-                        continue
-                    device = min(free, key=lambda name: gpu_used[name])
-                elif active >= max_cpu:
-                    trains = [other for other in running.values() if other.get("stage") is not None
-                              and other["stage"].state == "active"]
+                        trains = running_on(device)
+                        lower = [other for other in trains if group_rank(other) > group_rank(unit)]
+                        if not lower:
+                            continue  # every slot of this GPU holds a more urgent stage
+                        donor = max(lower, key=lambda item: (group_rank(item), item["stage"].served()))
+                        donor["stage"].park()
+                        gpu_used[device] -= 1
+                        note(args, dict(job=donor["job"].key, kind="train", state="PARKED",
+                                        for_job=job.key))
+                        print(f"PREEMPT park {donor['job'].key} for {job.key} {stamp()}", flush=True)
+                    if not is_parked:
+                        device = min(slots, key=lambda name: gpu_used[name])
+                elif cpu_active >= cpu_budget:
+                    trains = running_on("cpu")
                     lower = [other for other in trains if group_rank(other) > group_rank(unit)]
                     if evaluation and trains:  # a finished job is scored before a new one starts
                         max(trains, key=lambda item: item["stage"].served())["stage"].park()
@@ -907,19 +934,19 @@ def schedule(args, jobs):
                         note(args, dict(job=donor["job"].key, kind="train", state="PARKED",
                                         for_job=job.key))
                         print(f"PREEMPT park {donor['job'].key} for {job.key} {stamp()}", flush=True)
-                    elif (share and len(parked) < share and device == "cpu" and not evaluation
+                    elif (share and len(parked) < share and not evaluation
                           and not is_parked and not evaluation_waiting):
                         unit = dict(unit, park_first=True)  # over the limit: start it parked
                         running[pool.submit(run_unit, args, unit)] = unit
                         parked.append(unit)
-                        print(f"PARK-START {job.key} (over the limit of {max_cpu}) {stamp()}",
+                        print(f"PARK-START {job.key} (over the limit of {cpu_budget}) {stamp()}",
                               flush=True)
                         placed.add(unit["order"])
                         continue
                     else:
                         evaluation_waiting = evaluation_waiting or evaluation
                         continue
-                    active -= 1
+                    cpu_active -= 1
                 if is_parked:
                     unit["stage"].resume()
                     note(args, dict(job=job.key, kind="train", state="RESUMED"))
@@ -927,11 +954,13 @@ def schedule(args, jobs):
                 else:
                     unit = dict(unit, device=device)
                     running[pool.submit(run_unit, args, unit)] = unit
-                    print(f"START {job.key} {kind} {device} ({active + 1} running, limit {max_cpu}, "
-                          f"{len(parked)} parked) {stamp()}", flush=True)
+                    print(f"START {job.key} {kind} {device} ({cpu_active + (device == 'cpu')} CPU "
+                          f"stages, limit {cpu_budget}; {sum(gpu_used.values())} on GPUs) {stamp()}",
+                          flush=True)
                 placed.add(unit["order"])
-                active += 1
-                if device != "cpu":
+                if device == "cpu":
+                    cpu_active += 1
+                else:
                     gpu_used[device] += 1
             pending = [unit for unit in pending if unit["order"] not in placed]
             if waiting_for_selection and not selection_wait_announced:

@@ -68,7 +68,9 @@ def fake_execute(failures, calls):
         if train:
             (directory / "ckpt" / "final.pt").write_bytes(b"checkpoint")
             digest = hashlib.sha256(b"checkpoint").hexdigest()
-            (directory / "config.json").write_text(json.dumps({"device": device}))
+            # the receipt records the class, not the GPU id
+            (directory / "config.json").write_text(json.dumps(
+                {"device": "cpu" if device == "cpu" else "cuda"}))
             existing = read_counters(directory)  # the real run keeps phase1_steps
             (directory / "counters.json").write_text(json.dumps(
                 dict(existing, real_transitions=L.BUDGET)))
@@ -488,3 +490,25 @@ def test_the_unstarted_privileged_critic_arm_can_take_the_gpus(tmp_path):
     assert {job.device for job in jobs if job.algo == "attr_nopriv"} == {"cuda"}
     assert len([job for job in jobs if job.algo == "attr_nopriv"]) == 15
     assert {job.device for job in jobs if job.algo != "attr_nopriv"} == {"cpu"}
+
+
+def test_cpu_jobs_and_gpu_jobs_do_not_crowd_each_other_out(tmp_path, monkeypatch):
+    """GPU stages are admitted by GPU slots, CPU stages by the CPU budget set aside for them."""
+    args = launcher(tmp_path, max_cpu=3, priorities="P2,P2-gpu", later_device="cpu",
+                    group_device=["P2-gpu=cuda"])
+    args.slots = {"0": 1, "1": 1}  # one GPU slot each: the CPU budget is 3 - 2 = 1
+    plan = L.formal_plan(args)
+    jobs = ([job for job in plan if job.algo == "attr_nopriv"][:2]
+            + [job for job in plan if job.algo == "attr_nopert_nobeta"][:2])
+    monkeypatch.setattr(FakeProcess, "wait", lambda self: (time.sleep(12), self.code)[1])
+    calls = []
+    execute, spawn = fake_tools(set(), calls)
+    monkeypatch.setattr(L, "execute", execute)
+    monkeypatch.setattr(L, "spawn", spawn)
+    assert L.schedule(args, jobs) == 0
+    assert all(L.trained(job, tmp_path) for job in jobs)
+    started = [call for call in calls if call[3] == "train"]
+    assert {call[4] for call in started if call[0] == "attr_nopriv"} == {"0", "1"}
+    states = [json.loads(line) for line in (tmp_path / "launcher-state.jsonl").read_text().splitlines()]
+    preempted = [row["job"] for row in states if row["state"] == "PARKED" and "for_job" in row]
+    assert not [key for key in preempted if key.startswith("attr_nopriv")]  # never for a CPU job
