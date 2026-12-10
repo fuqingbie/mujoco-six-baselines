@@ -14,7 +14,7 @@ checkpoints and receipts; nothing was edited by hand except this file.
 | `phaseA/` | Phase A: existing tables recomputed under the attribution statistics, supplementary evaluations of the 37 archived checkpoints, and the check that phase one of the repaired RMA does not depend on the DEV candidate |
 | `selection/` | DEV selection receipt and sensitivity gate of the repaired RMA, with the caveat on the selected candidate |
 | `analysis_manifests/` | One receipt per supplementary evaluation (deployment modes, representation interventions, external grids, learning-curve points) and per decodability measurement |
-| `task_documents/` | The diagnosis, the execution task and the acceleration plan this round answers |
+| `task_documents/` | The diagnosis, the execution task and the acceleration plan this round answers, with the diagnosis's `evidence/` folder (its probe scripts, logs and the table of DEV runs) |
 
 ## State when uploaded (2026-12-10 20:50, Beijing time)
 
