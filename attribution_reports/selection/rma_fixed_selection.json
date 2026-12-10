@@ -1,0 +1,138 @@
+{
+  "candidates": [
+    {
+      "commits": [
+        "36e0332321127797362ab2d5ecd0bcfc0b4c264e"
+      ],
+      "config_hash": "271963cd5a37be3a073424974511b0d92de555c71fe29f8e7125851c0ff97150",
+      "normalized_mean": 1.010911750277821,
+      "normalized_worst10": 0.4001740447485968,
+      "overrides": {
+        "adapter_lr": 0.0003,
+        "batch_size": 256,
+        "context_norm": true,
+        "history_length": 30,
+        "obs_norm": true
+      },
+      "state": "DONE",
+      "tasks": {
+        "halfcheetah": {
+          "full": 8738.6780376028,
+          "worst10": 4208.785995421208
+        },
+        "hopper": {
+          "full": 1093.1524663472442,
+          "worst10": 443.8544685254376
+        },
+        "walker2d": {
+          "full": 3664.4267692180156,
+          "worst10": 1129.8313805477253
+        }
+      }
+    },
+    {
+      "commits": [
+        "36e0332321127797362ab2d5ecd0bcfc0b4c264e"
+      ],
+      "config_hash": "df4a1769f23d30ae0f5859c268b9f6abd19fa62c8a8bb2d07413f7aefa1ec4b5",
+      "normalized_mean": 0.9947174760486294,
+      "normalized_worst10": 0.33867898720728196,
+      "overrides": {
+        "adapter_lr": 0.0003,
+        "batch_size": 256,
+        "context_norm": true,
+        "history_length": 50,
+        "obs_norm": true
+      },
+      "state": "DONE",
+      "tasks": {
+        "halfcheetah": {
+          "full": 8563.50363464198,
+          "worst10": 4041.5625313740834
+        },
+        "hopper": {
+          "full": 1033.3010166060667,
+          "worst10": 425.5512919959173
+        },
+        "walker2d": {
+          "full": 3716.6217746333764,
+          "worst10": 652.9377519257642
+        }
+      }
+    },
+    {
+      "commits": [
+        "36e0332321127797362ab2d5ecd0bcfc0b4c264e"
+      ],
+      "config_hash": "7e0543dfdf0ef2ab1d8d683c14ab263083b865c1f7bd857d19fa1eef4b827c99",
+      "normalized_mean": 1.0074402741914732,
+      "normalized_worst10": 0.37547637397794964,
+      "overrides": {
+        "adapter_lr": 0.001,
+        "batch_size": 256,
+        "context_norm": true,
+        "history_length": 30,
+        "obs_norm": true
+      },
+      "state": "DONE",
+      "tasks": {
+        "halfcheetah": {
+          "full": 8594.908771382627,
+          "worst10": 3945.1033012457415
+        },
+        "hopper": {
+          "full": 1081.4446130276676,
+          "worst10": 425.57983586538296
+        },
+        "walker2d": {
+          "full": 3714.88404073651,
+          "worst10": 1040.749050293418
+        }
+      }
+    },
+    {
+      "commits": [
+        "36e0332321127797362ab2d5ecd0bcfc0b4c264e"
+      ],
+      "config_hash": "ac79e8181855effbc456afebfc63170b5e784d6c1eaf978fdf7465f670660f30",
+      "normalized_mean": 1.0321364629580443,
+      "normalized_worst10": 0.35780019863528373,
+      "overrides": {
+        "adapter_lr": 0.001,
+        "batch_size": 256,
+        "context_norm": true,
+        "history_length": 50,
+        "obs_norm": true
+      },
+      "state": "DONE",
+      "tasks": {
+        "halfcheetah": {
+          "full": 8626.29765057608,
+          "worst10": 4101.501067304387
+        },
+        "hopper": {
+          "full": 1110.1811046838284,
+          "worst10": 529.7040405495698
+        },
+        "walker2d": {
+          "full": 3871.477897349746,
+          "worst10": 572.4325022493404
+        }
+      }
+    }
+  ],
+  "commit": "80101719390c1b46249960e25fd730f36bcfc7ad",
+  "criterion": "Largest equal-weight mean over the three tasks of the DEV grid return divided by that task's original RMA DEV reference; ties within 1% of the best are broken by the worst-10% DEV return.",
+  "dev_commit": "36e0332321127797362ab2d5ecd0bcfc0b4c264e",
+  "dev_root": "/root/sr-attribution/dev-rma",
+  "dev_seeds": [
+    100,
+    101
+  ],
+  "protocol": "rma_fixed",
+  "selected": {
+    "adapter_lr": 0.001,
+    "history_length": 50
+  },
+  "tag": "rma-fixed-v1"
+}

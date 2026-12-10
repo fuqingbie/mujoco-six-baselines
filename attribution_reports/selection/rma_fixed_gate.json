@@ -1,0 +1,43 @@
+{
+  "config_hash": "ac79e8181855effbc456afebfc63170b5e784d6c1eaf978fdf7465f670660f30",
+  "mean_action_change": 0.26008162274956703,
+  "rows": [
+    {
+      "mean_action_change": 0.2799474895000458,
+      "seed": 100,
+      "task": "hopper"
+    },
+    {
+      "mean_action_change": 0.5786077380180359,
+      "seed": 101,
+      "task": "hopper"
+    },
+    {
+      "mean_action_change": 0.19818155467510223,
+      "seed": 100,
+      "task": "halfcheetah"
+    },
+    {
+      "mean_action_change": 0.12470457702875137,
+      "seed": 101,
+      "task": "halfcheetah"
+    },
+    {
+      "mean_action_change": 0.2238892763853073,
+      "seed": 100,
+      "task": "walker2d"
+    },
+    {
+      "mean_action_change": 0.1551591008901596,
+      "seed": 101,
+      "task": "walker2d"
+    }
+  ],
+  "rule": "A corner is (0.9 or 1.1, 0.9 or 1.1); the change is averaged over the four corners and over 512 states visited on the nominal condition by the expert itself.",
+  "selected": {
+    "adapter_lr": 0.001,
+    "history_length": 50
+  },
+  "threshold": 0.01,
+  "verdict": "context pathway active"
+}

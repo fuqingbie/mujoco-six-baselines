@@ -336,3 +336,4 @@ C7（Full − no-beta）补到 5 个种子后：Hopper +376 [−24, 776]、HalfC
   - 同一配置在两种设备上训练，回报相差 −524 到 +685，方向随任务而异（HalfCheetah 上 CPU 更高，Walker2d 上 CUDA 更高），量级与 Hopper、HalfCheetah 上 C3 的差值（+80、+419）相当。所以这两个任务上"Full 与 `attr_plain_pert` 没有差别"的读数不能归因于方法，也不能排除被设备差异掩盖；对照只有 2 个种子，无法再细分。
   - Walker2d 上，两边都在 CPU 上训练时 Full 仍比 `attr_plain_pert` 高约 1,078（2 个种子），远小于 5 个种子时的 +1,979，但方向一致；设备差异不足以解释这个任务上的差距。
   - 结论：判定门落在分支 II 的读数不变；论文里报告 C3 时应同时给出设备对照，并说明 Hopper、HalfCheetah 上的小差值在设备噪声的范围之内。
+- 12-10 20:50，按用户要求暂停运行：调度器与看门狗已停止，91 个训练与评估进程全部处于暂停状态（SIGSTOP，其中 76 个是当时在运行的，15 个此前已被暂停），状态保留，没有作业被终止。恢复方法：`bash /root/sr-attribution/tools/restart_scheduler.sh --gpus-free`，调度器会接管全部暂停的进程。随后把代码、标签和各阶段的报告与回执推送到 GitHub（分支 `sr-attribution`；令牌只通过环境变量传给 git，不写入文件、远程地址或日志）。

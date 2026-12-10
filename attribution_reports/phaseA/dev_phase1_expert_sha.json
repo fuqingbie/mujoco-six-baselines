@@ -1,0 +1,92 @@
+{
+ "checked_at": "2026-12-08T13:53:24",
+ "rows": [
+  {
+   "task": "halfcheetah",
+   "seed": "seed100",
+   "experts": {
+    "lr 3e-4 / hist 30": "6ef8e1c47e4ebe4b15e085428217add6c3d5b023dd95a059305b3f6e0ee07938",
+    "lr 1e-3 / hist 30": "6ef8e1c47e4ebe4b15e085428217add6c3d5b023dd95a059305b3f6e0ee07938",
+    "lr 1e-3 / hist 50": "6ef8e1c47e4ebe4b15e085428217add6c3d5b023dd95a059305b3f6e0ee07938",
+    "lr 3e-4 / hist 50": "6ef8e1c47e4ebe4b15e085428217add6c3d5b023dd95a059305b3f6e0ee07938"
+   },
+   "distinct_experts": 1,
+   "three_with_shared_history_identical": true,
+   "late_candidate_differs": false
+  },
+  {
+   "task": "halfcheetah",
+   "seed": "seed101",
+   "experts": {
+    "lr 3e-4 / hist 30": "8de74f86e71da36918cd694e8c0260732108f786b83dba24dda71433ca6237ea",
+    "lr 1e-3 / hist 30": "8de74f86e71da36918cd694e8c0260732108f786b83dba24dda71433ca6237ea",
+    "lr 1e-3 / hist 50": "8de74f86e71da36918cd694e8c0260732108f786b83dba24dda71433ca6237ea",
+    "lr 3e-4 / hist 50": "8de74f86e71da36918cd694e8c0260732108f786b83dba24dda71433ca6237ea"
+   },
+   "distinct_experts": 1,
+   "three_with_shared_history_identical": true,
+   "late_candidate_differs": false
+  },
+  {
+   "task": "hopper",
+   "seed": "seed100",
+   "experts": {
+    "lr 3e-4 / hist 30": "960a844cbc731ad87c15145bc7009746fb26a6b3e1d5099a2ceb84d79bc2ea46",
+    "lr 1e-3 / hist 30": "960a844cbc731ad87c15145bc7009746fb26a6b3e1d5099a2ceb84d79bc2ea46",
+    "lr 1e-3 / hist 50": "9b5d5070afd2464e7feb4e8d56aaedda352ebc4d6124ea6ea08252108a477410",
+    "lr 3e-4 / hist 50": "960a844cbc731ad87c15145bc7009746fb26a6b3e1d5099a2ceb84d79bc2ea46"
+   },
+   "distinct_experts": 2,
+   "three_with_shared_history_identical": true,
+   "late_candidate_differs": true
+  },
+  {
+   "task": "hopper",
+   "seed": "seed101",
+   "experts": {
+    "lr 3e-4 / hist 30": "332b06b58936ec108290ca3cef03015680ac558e8d7bb45dfbabc0d8c4d0f1a4",
+    "lr 1e-3 / hist 30": "332b06b58936ec108290ca3cef03015680ac558e8d7bb45dfbabc0d8c4d0f1a4",
+    "lr 1e-3 / hist 50": "70688f27508ab72200386c3855ab2b1663798328ed8ccdde28c2869068b786c8",
+    "lr 3e-4 / hist 50": "332b06b58936ec108290ca3cef03015680ac558e8d7bb45dfbabc0d8c4d0f1a4"
+   },
+   "distinct_experts": 2,
+   "three_with_shared_history_identical": true,
+   "late_candidate_differs": true
+  },
+  {
+   "task": "walker2d",
+   "seed": "seed100",
+   "experts": {
+    "lr 3e-4 / hist 30": "1a84d27c9879d71b5014a45d24622cfe708a23e075e987c3ca67af8ef36b043e",
+    "lr 1e-3 / hist 30": "1a84d27c9879d71b5014a45d24622cfe708a23e075e987c3ca67af8ef36b043e",
+    "lr 1e-3 / hist 50": "5852db44f94c65de302a5e5f9dceb096d54295d1b5d8df96fc2805d096301626",
+    "lr 3e-4 / hist 50": "1a84d27c9879d71b5014a45d24622cfe708a23e075e987c3ca67af8ef36b043e"
+   },
+   "distinct_experts": 2,
+   "three_with_shared_history_identical": true,
+   "late_candidate_differs": true
+  },
+  {
+   "task": "walker2d",
+   "seed": "seed101",
+   "experts": {
+    "lr 3e-4 / hist 30": "24b24e22481b71599e13c963b0135424d50aa1bc0c4dc2ad6ee553846d78539e",
+    "lr 1e-3 / hist 30": "24b24e22481b71599e13c963b0135424d50aa1bc0c4dc2ad6ee553846d78539e",
+    "lr 1e-3 / hist 50": "577a1218d40dc663d77df1de106169ab63abe7824c40f8f74fac00a34257af8c",
+    "lr 3e-4 / hist 50": "24b24e22481b71599e13c963b0135424d50aa1bc0c4dc2ad6ee553846d78539e"
+   },
+   "distinct_experts": 2,
+   "three_with_shared_history_identical": true,
+   "late_candidate_differs": true
+  }
+ ],
+ "phase_one_identical_for_candidates_sharing_a_history": true,
+ "late_candidate_differs_on": [
+  "hopper seedseed100",
+  "hopper seedseed101",
+  "walker2d seedseed100",
+  "walker2d seedseed101"
+ ],
+ "verdict": "Phase one does not depend on the DEV candidate: the three candidates that share a training history saved byte-identical experts on every task and seed. The prefetched phase one of the formal jobs is therefore the phase one the formal run would have trained. The candidate that started later without the checkpoint restart differs on some tasks: a resumed phase one and an uninterrupted one are both valid but not bit-identical.",
+ "note": "A check that ran earlier on the same files (13:51) reported the opposite verdict because it compared the wrong triple of candidates; the digests were and are the same."
+}
