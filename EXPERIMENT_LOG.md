@@ -325,3 +325,14 @@ python -m mujoco_baselines.phase_a.rmbpo_eval <mbpo|rmbpo> <task>
 2. C1（Full − `attr_nopert`，有适配时 D 的贡献）要等 `attr_nopert` 训练完（约完成 56%）。
 
 C7（Full − no-beta）补到 5 个种子后：Hopper +376 [−24, 776]、HalfCheetah +397 [−835, 1,629]、Walker2d +373 [−601, 1,346]，都不显著。
+- 12-10 15:21，设备对照 `attr_full_cpu`（Full 配置、CPU 训练、3 任务 × 种子 0–1，共 6 个作业）训练并评估完毕。全网格回报，按种子配对：
+
+  | 任务 | Full（CUDA），种子 0 / 1 | Full（CPU），种子 0 / 1 | 设备差（CPU − CUDA），均值 | `attr_plain_pert`（CPU），种子 0 / 1 | C3 前两 个种子：CUDA 对 CPU | 设备一致后（CPU 对 CPU） |
+  |---|---|---|---:|---|---:|---:|
+  | Hopper | 2,388 / 2,809 | 2,916 / 2,468 | +94 | 2,379 / 2,474 | +172 | +266 |
+  | HalfCheetah | 9,105 / 9,866 | 10,520 / 9,822 | +685 | 10,137 / 9,604 | −384 | +301 |
+  | Walker2d | 5,363 / 5,792 | 4,605 / 5,503 | −524 | 3,987 / 3,964 | +1,602 | +1,078 |
+
+  - 同一配置在两种设备上训练，回报相差 −524 到 +685，方向随任务而异（HalfCheetah 上 CPU 更高，Walker2d 上 CUDA 更高），量级与 Hopper、HalfCheetah 上 C3 的差值（+80、+419）相当。所以这两个任务上"Full 与 `attr_plain_pert` 没有差别"的读数不能归因于方法，也不能排除被设备差异掩盖；对照只有 2 个种子，无法再细分。
+  - Walker2d 上，两边都在 CPU 上训练时 Full 仍比 `attr_plain_pert` 高约 1,078（2 个种子），远小于 5 个种子时的 +1,979，但方向一致；设备差异不足以解释这个任务上的差距。
+  - 结论：判定门落在分支 II 的读数不变；论文里报告 C3 时应同时给出设备对照，并说明 Hopper、HalfCheetah 上的小差值在设备噪声的范围之内。
