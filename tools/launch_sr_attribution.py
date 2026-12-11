@@ -496,8 +496,12 @@ def cgroup_cores(window=2.0):
     return (int(path.read_text()) - start) / 1e9 / max(time.monotonic() - began, 1e-9)
 
 
-def control(args):
-    """Current limits: command line, overridden by launcher-control.json in the output root."""
+def control(args, mine=0):
+    """Current limits: command line, overridden by launcher-control.json in the output root.
+
+    A CPU limit of "auto" is resolved here on every call, from the quota and the
+    load of the other processes of the container (rule of task 02).
+    """
     path = args.output_root / "launcher-control.json"
     max_cpu, slots, share = args.max_cpu, dict(args.slots), args.share
     if path.is_file():
@@ -506,12 +510,14 @@ def control(args):
         share = int(row.get("share", share))
         slots = ({str(k): int(v) for k, v in row["gpu_slots"].items()} if row.get("gpu_slots")
                  else slots)
+    if max_cpu == "auto":
+        max_cpu = cpu_limit(mine)
     return max_cpu, slots, share
 
 
-def cpu_limit(args, mine):
-    if args.max_cpu != "auto":
-        return int(args.max_cpu)
+def cpu_limit(mine):
+    """The rule of task 02: 80% of the quota, less the load of the other processes
+    of the container and 8 cores kept free (`mine` = CPU stages of this scheduler)."""
     others = max(0.0, cgroup_cores() - mine)
     return max(0, int((cpu_quota() - others - 8) * 0.8))
 
@@ -848,7 +854,7 @@ def schedule(args, jobs):
         print(f"{len(jobs)} job(s); {len(pending)} stage(s) to run; {len(running)} running "
               "stage(s) adopted from an earlier scheduler", flush=True)
         while pending or running:
-            max_cpu, slots, share = control(args)
+            max_cpu, slots, share = control(args, cpu_in_use(running))
             # The no-beta batch shares the container's CPU quota with this line.  When
             # the quota has been throttled for about half a minute, the jobs the decision
             # gate does not read give way, lowest priority first.  The gate's own arms

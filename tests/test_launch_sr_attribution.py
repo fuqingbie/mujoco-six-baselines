@@ -316,6 +316,24 @@ def test_one_group_can_wait_for_the_gpus_while_the_others_use_cpus(tmp_path):
         L.formal_plan(launcher(tmp_path, group_device=["seeds=gpu"]))
 
 
+def test_an_auto_limit_follows_the_quota_and_the_load_of_other_processes(tmp_path, monkeypatch):
+    args = launcher(tmp_path, max_cpu="auto", slots={"0": 8})
+    (tmp_path / "launcher-control.json").write_text(json.dumps({"max_cpu": "auto"}))
+    monkeypatch.setattr(L, "cpu_quota", lambda: 188)
+    monkeypatch.setattr(L, "cgroup_cores", lambda window=2.0: 118.0)
+    # 118 cores busy, 78 of them this scheduler's: 8 cores stay free and 80% of the rest
+    assert L.control(args, 78)[0] == int((188 - 40 - 8) * 0.8)
+    monkeypatch.setattr(L, "cgroup_cores", lambda window=2.0: 150.0)
+    assert L.control(args, 78)[0] == int((188 - 72 - 8) * 0.8)
+    monkeypatch.setattr(L, "cgroup_cores", lambda window=2.0: 400.0)  # a full container
+    assert L.control(args, 78)[0] == 0
+    args.max_cpu = 60
+    monkeypatch.setattr(L, "cgroup_cores", lambda window=2.0: 150.0)
+    assert L.control(args, 78)[0] == int((188 - 72 - 8) * 0.8)  # the control file wins
+    (tmp_path / "launcher-control.json").unlink()
+    assert L.control(args, 78) == (60, {"0": 8}, 0)  # an integer is used as given
+
+
 def test_a_smaller_limit_parks_the_surplus_and_a_larger_one_resumes_it(tmp_path, monkeypatch):
     args = launcher(tmp_path, max_cpu=3)
     args.slice_minutes = 1e9  # no time-slice rotation: only the limit drives parking
