@@ -35,3 +35,18 @@ Still training when the run was paused: `attr_nopert` (91%, needed for C1),
 The run was paused at the user's request; training stages were stopped with
 SIGSTOP and keep their state. `tools/restart_scheduler.sh` in the working area
 resumes them.
+
+## State after the container was rebuilt (2026-12-12, Beijing time)
+
+The container that ran this round was rebuilt after the pause and its whole
+`/root` was lost: every job folder (checkpoints, episodes, receipts) of this
+round and of the earlier rounds, the analysis root and the environments. What
+this branch holds is what survived: the code, the tags, the reports and the
+receipts, including every per-seed value of the completed arms in
+`report/attribution_verdict.json`.
+
+The nine arms that had not completed (108 jobs) are trained again from step 0
+into a new output root: `attr_nopert` and `attr_nopriv` on CUDA, the others on
+the CPU. Their supplementary evaluations start on their own once the scheduler
+has scored them. The final report will read the completed arms from the
+archived per-seed values. Section 17 of `../EXPERIMENT_LOG.md` has the details.

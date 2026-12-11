@@ -337,3 +337,66 @@ C7（Full − no-beta）补到 5 个种子后：Hopper +376 [−24, 776]、HalfC
   - Walker2d 上，两边都在 CPU 上训练时 Full 仍比 `attr_plain_pert` 高约 1,078（2 个种子），远小于 5 个种子时的 +1,979，但方向一致；设备差异不足以解释这个任务上的差距。
   - 结论：判定门落在分支 II 的读数不变；论文里报告 C3 时应同时给出设备对照，并说明 Hopper、HalfCheetah 上的小差值在设备噪声的范围之内。
 - 12-10 20:50，按用户要求暂停运行：调度器与看门狗已停止，91 个训练与评估进程全部处于暂停状态（SIGSTOP，其中 76 个是当时在运行的，15 个此前已被暂停），状态保留，没有作业被终止。恢复方法：`bash /root/sr-attribution/tools/restart_scheduler.sh --gpus-free`，调度器会接管全部暂停的进程。随后把代码、标签和各阶段的报告与回执推送到 GitHub（分支 `sr-attribution`；令牌只通过环境变量传给 git，不写入文件、远程地址或日志）。
+
+## 17. 容器重建后的续跑（2026-12-12，北京时间）
+
+**现场**：容器在 12-10 20:50（暂停）之后被重建，`/root` 整个清空。新容器配额 188 核（原 94 核）、4×H20（原 2 张，均空闲），容器内没有其他项目的负载。用户指示："开启剩下的训练，并将速度拉到最大"，并给出 GitHub 令牌。
+
+**保住的**：分支 `sr-attribution`（`9f913e0`）上的全部内容——代码与工具、四个冻结标签、各阶段的报告与回执。`attribution_verdict.json` 带有已完成各臂（Full、`attr_plain_pert`、`attr_plain`、`rma_fixed`、`rma_fixed_pert`、no-beta、设备对照、原 RMA、nodyn/noprobe 种子 0–2、RMA+）每个种子的数值，所以第 15、16 节的读数和判定门结论都还在。令牌只用来读取仓库（经 `GIT_ASKPASS` 脚本和 `GH_TOKEN` 环境变量传入，没有写进文件、远程地址或日志）。
+
+**丢失的**：`/root` 下的全部作业目录（检查点、逐回合数据、训练与评估回执），包括
+- 本轮 66 个已完成的正式作业（`attr_plain_pert`、`attr_plain`、`rma_fixed`、`rma_fixed_pert` 各 15 个，设备对照 6 个）、24 个 DEV 作业，以及 9 个在训的臂（其中 `attr_nopert` 已到 91%）；
+- 更早各轮留在同一容器里的档案：Full 15 个、nodyn/noprobe 种子 0–2 共 18 个、no-beta 15 个、RMA+ 本机 4 个检查点，以及原 RMA 的逐回合数据（`/root/mjbexp-sr-rma-fixed-results`、`/root/mjbexp-sr-rma-ablation-results`、`/root/rma-plus-h20/results`、`/root/sr-rma-no-beta-h20/results`、`/root/sr-rma-fast-handoff`）；
+- `analysis/` 下 597 个键的逐回合数据；三套 conda 环境；冻结克隆；库外的调度脚本。
+
+被暂停的进程随容器一起消失，无法续训：在训的 9 个臂只能从 0 步重训。各轮已经算出的数字都在分支上的报告里。
+
+**环境（重建）**：`/root/mjbexp/envs/mjb`，Python 3.11.15、torch 2.5.1+cu121、numpy 1.26.4、mujoco 2.3.7、gymnasium 0.29.2（`rmbpo-tmlr@d58283f1` 内的 fork，pip -e）、stable-baselines3 2.3.2、pyarrow 16.1.0。gymnasium fork 的 setup 有重复的 extra，uv 拒绝安装，这一项用 pip 装。
+- `doctor` 全部通过；冻结提交 `8010171` 上全量回归 176/176。
+- **位级复现（含梯度更新）**：在 `c7acfe4` 和 `8010171` 两个检出上各跑 Full 配置 3,000 步，`final.pt`（`32c3277b3b33…`）和 `train_episodes.jsonl`（`6eea13858d04…`）与第 13 节的摘要相同。另在 `c7acfe4` 上重跑 23 万步：第 28,000 步一行的 `episode_return`（683.034774998846）、`beta`、`alpha`、`q_loss`（74.60476684570312）等与旧容器同一运行的记录逐位相同。新环境与旧环境在训练路径上逐位一致。
+
+**测速（`tools/bench_speed.py`，冻结克隆上的冒烟协议，第 7,000–12,000 步的斜率，各组同时运行）**
+
+| 组 | 并发 | 单作业速度（步/秒） | 该资源合计 |
+|---|---|---:|---:|
+| CPU，Full 配置，1 线程 | 36 | 15.2 | 543 |
+| CPU，Full 配置，2 线程 | 12 | 17.1 | 201 |
+| CPU，Full 配置，4 线程 | 6 | 16.8 | 105 |
+| GPU，每卡 1 个 | 1 | 42.2 | 42 |
+| GPU，每卡 6 个 | 6 | 18.4 | 111 |
+| GPU，每卡 10 个 | 10 | 11.8 | 118 |
+| GPU，每卡 16 个 | 16 | 8.1 | 129 |
+| CPU，无历史臂（`attr_plain_pert`），1 线程 | 9 | 36.1 | 329 |
+| CPU，无历史臂（`attr_nohist`），1 线程 | 6 | 35.1 | 209 |
+
+- 线程数：2 或 4 线程只快 11%–13%，而且同一种子的回合日志与单线程不同（训练轨迹变了）。所以仍然单线程，与任务书和此前全部 CPU 作业一致。
+- GPU：单卡的总吞吐约 110–130 步/秒就饱和，每卡超过 8 个作业后单作业比 CPU 还慢。4 张卡最多给约 32 个作业提供与 CPU 相当的速度，改变不了整批的完工时间（带编码器的臂在 CPU 上约 55 小时）。
+- 结论：速度上限由单作业速度决定，把 108 个作业同时跑满就是最快；GPU 用来放与 Full 同设备训练更有说服力的两个臂。
+
+**重训的范围与设备**：调度器里尚未完成的 9 个臂共 108 个作业，全部从 0 步训进新的输出根 `/root/sr-attribution/results`。已完成的臂不重训（它们的逐种子数值在 `attribution_verdict.json` 里；检查点没有恢复）。
+
+| 臂 | 作业数 | 设备 | 与此前相比 |
+|---|---:|---|---|
+| `attr_nopert` | 15 | CUDA | **改了设备**（原为 CPU） |
+| `attr_nopriv` | 15 | CUDA | 不变 |
+| `attr_labelenc`、`attr_nohist`、`attr_nopert_nobeta`、`attr_plain_beta` | 各 15 | CPU | 不变 |
+| nodyn、noprobe 种子 3、4 | 各 6 | CPU | 不变 |
+| RMA+ 种子 3、4 | 6 | CPU | 不变 |
+
+- **`attr_nopert` 改到 CUDA 是对原计划的一处偏离**：C1 = Full − `attr_nopert`，Full 是在 CUDA 上训练的归档结果；原来的安排里这一对比两边设备不同。现在 GPU 空着，把它放到 CUDA 上，C1 两边同设备。这一臂的 15 个作业仍只用一种设备；代价是析因表里它与 CPU 训练的 plain 臂设备不同，这一点与 C3 原来的情况相同，由设备对照 `attr_full_cpu` 来量。
+- 其余带编码器的臂留在 CPU：GPU 只够两个臂保持不慢于 CPU 的速度；`attr_labelenc`、`attr_nohist` 与 Full 的对比（C9）以及补种子的臂与各自首批的设备差异照旧存在，读数时要写明。
+
+**调度**（`tools/restart_scheduler.sh`，库外）：`--priorities P0-rest,P1,seeds,P2,P2-gpu,P1-late --arms <九个臂> --arm-device attr_nopert=cuda --group-device P2-gpu=cuda --slots 0=8,1=8,2=8,3=8`，`--code-root frozen`（`8010171`），`--code-root-for sr_rma_plus_v2=frozen-c2`（`66fa816`）。01:15:32 启动，108 个训练阶段同时运行：78 个在 CPU 上，30 个在四张卡上（8/8/7/7）。配置哈希与旧容器相同（如 nodyn `e6229050…`、noprobe `1311b5e1…`）。
+- 启动后 10 分钟的实测：带编码器的臂每个作业 16.7–17.6 步/秒，无历史的臂 32–33 步/秒；容器占用约 110 核。
+- 预计：`attr_nohist`、`attr_plain_beta` 约 26 小时（12-13 凌晨），其余七个臂 47–50 小时（12-14 凌晨到上午）；按上一轮后段降到约 15 步/秒的经验，晚一些的话在 12-14 上午。每个作业训完后由调度器在 CPU 上评估主模式和补评模式。
+- 库外脚本和调度器的三处修订（都在 `code` 分支上，有单测）：`--arms` 只跑点名的臂；`--arm-device` 给单个臂指定设备；`--max-cpu auto` 过去从未被解析成数字，第一轮就报错，现在每轮按任务书的规则解析，并把 GPU 作业的 CPU 占用算作本线。启动约半分钟内 `auto` 把 GPU 作业的 CPU 占用当成了别的负载，自动上限一度降到 73，暂停了 5 个作业，随后全部恢复（暂停不丢步）；之后用 `launcher-control.json` 把上限固定为 150（CPU 阶段 118 个）。
+
+**续跑之外自动接上的**
+- 各臂的补充评估（`tools/after_arm.py`，库外）：一个臂的全部作业由调度器评完后，对它的检查点补评三个外部扰动网格；带历史表征的臂再加四种表征干预；所有臂再评学习曲线快照。分析根 `analysis/` 从空开始，只装重建后训练的臂。
+- 备份（`tools/backup_results.sh`，库外）：每 30 分钟把代码（git bundle）、库外脚本、日志和结果里的小文件（配置、回执、进度、逐回合数据、快照、最终检查点）拷到持久盘 共享持久盘上本人目录下的 `sr-attribution-backup/`（完整路径写在 `tools/backup_results.sh` 里），每 4 小时再拷一次各作业的续训状态。容器再被重建时不会再一次全部丢失。
+
+**尚未做、需要用户决定或后续处理**
+- 已完成各臂的检查点与逐回合数据没有恢复。新环境与旧环境逐位一致，在 CPU 上按原种子重训 `attr_plain_pert`、`attr_plain`、`attr_full_cpu`（36 个作业）应当逐位复现原来的检查点，可以当作恢复，同时是一次端到端的复现核对；Full 等 CUDA 训练的档案要重训会挤占 GPU、拖慢在训的臂。是否重训由用户决定。
+- 逐位复现尚未在整段训练上核对过：上面两处摘要只覆盖到 23 万步，而且 CUDA 训练的检查点能否在新的容器里逐位复现没有验证。
+- 报告程序从逐回合数据出表；已完成各臂的原始数据不在了，最终报告需要改为同时读取 `attribution_verdict.json` 里存档的逐种子数值。这一改动在训练完成前做好。
+- 阶段 F 的各项（SPARC 基线、训练范围宽度扫描、敏感性分析、Full 的学习曲线重跑）和 `rma_fixed_long` 上一轮也没有排进调度器，仍未开始。
