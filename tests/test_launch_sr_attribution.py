@@ -98,7 +98,7 @@ def launcher(tmp_path, **extra):
         python=Path(sys.executable), output_root=tmp_path, commit="f" * 40, max_cpu=3, slots={},
         later_device="cpu", priorities="P0", selection_file=None, run=True, share=0,
         slice_minutes=30.0, snapshot_every=500_000, group_device=[], code_roots={},
-        commits={})
+        commits={}, arms=None, arm_device=[])
     for key, value in extra.items():
         setattr(args, key, value)
     return args
@@ -484,6 +484,27 @@ def test_one_protocol_can_run_from_a_second_checkout(tmp_path):
     assert L.code_root(args, plus) == second and L.code_root(args, fixed) == L.ROOT
     assert L.commit_of(args, plus) == L.git_head(second)
     assert L.commit_of(args, fixed) == args.commit  # every other protocol keeps the first
+
+
+def test_only_named_arms_run_and_one_arm_can_choose_its_device(tmp_path):
+    # the output root of the first batch was lost: train again only the arms that had not completed
+    args = launcher(tmp_path, priorities=None, arms="attr_nopert,attr_nopriv,attr_labelenc",
+                    arm_device=["attr_nopert=cuda", "attr_labelenc=cuda"])
+    jobs = L.formal_plan(args)
+    assert len(jobs) == 45 and {job.algo for job in jobs} == {
+        "attr_nopert", "attr_nopriv", "attr_labelenc"}
+    assert [job.priority for job in jobs[:15]] == ["P0-rest"] * 15  # the groups keep their order
+    assert {job.device for job in jobs if job.algo == "attr_nopert"} == {"cuda"}
+    assert {job.device for job in jobs if job.algo == "attr_labelenc"} == {"cuda"}
+    assert {job.device for job in jobs if job.algo == "attr_nopriv"} == {"cpu"}  # untouched
+    # the same arms without the filter: only their devices differ
+    plain = L.formal_plan(launcher(tmp_path, priorities=None, arms="attr_nopert,attr_labelenc"))
+    assert [job.key for job in plain] == [job.key for job in jobs if job.algo != "attr_nopriv"]
+    assert {job.device for job in plain} == {"cpu"}
+    with pytest.raises(ValueError, match="not in the plan"):
+        L.formal_plan(launcher(tmp_path, priorities=None, arms="attr_nopert,attr_nosucharm"))
+    with pytest.raises(ValueError, match="choose cpu or cuda"):
+        L.formal_plan(launcher(tmp_path, priorities=None, arm_device=["attr_nopert=gpu"]))
 
 
 def test_the_unstarted_privileged_critic_arm_can_take_the_gpus(tmp_path):

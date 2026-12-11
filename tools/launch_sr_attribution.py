@@ -27,6 +27,11 @@ Conventions
     running ones every --slice-minutes, so a group larger than the limit
     progresses evenly instead of leaving a long tail.  Parking changes only
     wall-clock time: no step is lost and no checkpoint is resumed.
+  * --arms a,b runs only those arms; their groups keep their order.  Use it
+    when the output root of a finished batch was lost and only the arms that
+    had not completed are trained again.
+  * --arm-device ARM=DEVICE chooses the training device of one arm, whatever
+    its group's (a fixed one or --group-device).
   * OUT/launcher-control.json overrides the limits without a restart:
     {"max_cpu": 40, "share": 4, "gpu_slots": {"0": 4, "1": 4}}.
 """
@@ -603,27 +608,39 @@ def rma_dev_plan(args):
 def formal_plan(args):
     from mujoco_baselines.run import sr
     wanted = set(args.priorities.split(",")) if args.priorities else None
+    only = set(args.arms.split(",")) if args.arms else None
     devices = {group[0]: args.later_device for group in GROUPS if group[4] == LATER}
     for choice in args.group_device:
         label, _, device = choice.partition("=")
         if label not in devices or device not in ("cpu", "cuda"):
             raise ValueError(f"--group-device {choice}: choose cpu or cuda for one of {sorted(devices)}")
         devices[label] = device
+    arm_devices = {}
+    for choice in args.arm_device:
+        arm, _, device = choice.partition("=")
+        if device not in ("cpu", "cuda"):
+            raise ValueError(f"--arm-device {choice}: choose cpu or cuda")
+        arm_devices[arm] = device
     jobs = []
     for priority, protocol, arms, seeds, device in GROUPS:
         if wanted is not None and priority not in wanted:
             continue
         spec = sr.RECIPE_SPECS[protocol]
         for arm in arms:
+            if only is not None and arm not in only:
+                continue
             modes = (spec["modes"][arm],) + tuple(
                 mode for mode in [spec.get("supplementary", {}).get(arm)] if mode)
             for task in TASKS:
                 for seed in seeds:
                     jobs.append(Job(
                         protocol, arm, task, seed, modes,
-                        device if device != LATER else devices[priority],
+                        arm_devices.get(arm, device if device != LATER else devices[priority]),
                         args.selection_file if protocol == sr.RMA_FIXED_PROTOCOL else None,
                         priority=priority))
+    unknown = (only or set()) - {job.algo for job in jobs}
+    if unknown:
+        raise ValueError(f"--arms: not in the plan: {sorted(unknown)}")
     return jobs
 
 
@@ -1089,6 +1106,9 @@ def main(argv=None) -> int:
     parser.add_argument("--group-device", action="append", default=[], metavar="GROUP=DEVICE",
                         help="training device of one such group (e.g. seeds=cuda)")
     parser.add_argument("--priorities", help="comma-separated group labels to include")
+    parser.add_argument("--arms", help="comma-separated algorithm names: run only these arms")
+    parser.add_argument("--arm-device", action="append", default=[], metavar="ARM=DEVICE",
+                        help="training device of one arm, whatever its group (e.g. attr_nopert=cuda)")
     parser.add_argument("--selection-file", type=Path)
     parser.add_argument("--code-root-for", action="append", default=[], metavar="PROTOCOL=PATH",
                         help="checkout whose tag covers one protocol (repeatable); the other "
@@ -1154,11 +1174,10 @@ def main(argv=None) -> int:
     if not jobs:
         raise ValueError("no job in the plan")
     pending = sum(len(initial_units(job, args.output_root)) for job in jobs)
-    devices = sorted({(job.priority, job.device) for job in jobs if job.priority in {
-        group[0] for group in GROUPS if group[4] == LATER}})
+    devices = sorted({(job.algo, job.device) for job in jobs})
     print(f"commit {args.commit}; {len(jobs)} job(s), {pending} stage(s) to run; "
           f"CPU limit {args.max_cpu}; GPU slots {args.slots or 'none'}; "
-          f"launch-time devices {devices}")
+          f"training devices {devices}")
     for job in jobs:
         units = initial_units(job, args.output_root)
         print(f"{'todo' if units else 'done'} {job.priority:7s} {job.key} {job.device} "
