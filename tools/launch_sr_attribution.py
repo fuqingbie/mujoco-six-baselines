@@ -517,7 +517,9 @@ def control(args, mine=0):
 
 def cpu_limit(mine):
     """The rule of task 02: 80% of the quota, less the load of the other processes
-    of the container and 8 cores kept free (`mine` = CPU stages of this scheduler)."""
+    of the container and 8 cores kept free (`mine` = every active stage of this
+    scheduler: a CUDA trainer costs about one core too, and its core is reserved
+    separately from the CPU stages' budget)."""
     others = max(0.0, cgroup_cores() - mine)
     return max(0, int((cpu_quota() - others - 8) * 0.8))
 
@@ -854,7 +856,7 @@ def schedule(args, jobs):
         print(f"{len(jobs)} job(s); {len(pending)} stage(s) to run; {len(running)} running "
               "stage(s) adopted from an earlier scheduler", flush=True)
         while pending or running:
-            max_cpu, slots, share = control(args, cpu_in_use(running))
+            max_cpu, slots, share = control(args, active_count(running))
             # The no-beta batch shares the container's CPU quota with this line.  When
             # the quota has been throttled for about half a minute, the jobs the decision
             # gate does not read give way, lowest priority first.  The gate's own arms
