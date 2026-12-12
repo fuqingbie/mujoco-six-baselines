@@ -772,6 +772,17 @@ def quota():
     return cpu
 
 
+def takeover_text(root):
+    """Whether this server needs a new scheduler: only when the running one is gone."""
+    holders = subprocess.run(["pgrep", "-f", "[l]aunch_sr_attribution.py formal"], capture_output=True,
+                             text=True).stdout.split()
+    if holders and (Path(root) / ".launcher.lock").is_file():
+        return f"否。调度器在运行（进程 {', '.join(holders)}），调度锁在；已有训练进程由它接管，不再启动第二套"
+    if not holders:
+        return "是。调度器进程已不在；先核对调度锁与现存训练进程，再用 tools/restart_scheduler.sh 这一个入口恢复"
+    return "否。调度器在运行，但调度锁文件不在；核对 launcher-pids.json 与日志后再决定"
+
+
 def render_status(ctx, jobs, anomalies, meta):
     now = time.strftime("%Y-%m-%d %H:%M:%S %z")
     live = [job for job in jobs if job["state"] not in ("archived", "missing", "inbound_pending")]
@@ -790,11 +801,15 @@ def render_status(ctx, jobs, anomalies, meta):
     lines.append(f"- 合计进度 {sum(j['logged_step'] for j in live):,} / {BUDGET * len(live):,} 步"
                  f"（{100 * sum(j['logged_step'] for j in live) / max(1, BUDGET * len(live)):.1f}%）；"
                  f"可恢复到 {sum(j['durable_step'] for j in live):,} 步。")
-    lines.append(f"- 是否需要接管调度：{meta.get('takeover', '否')}。")
+    last = max(live, key=lambda job: job["eta_hours"] or 0) if live else None
+    if last and last["eta_hours"]:
+        lines.append(f"- 预计最后一个作业训完：{time.strftime('%m-%d %H:%M', time.localtime(time.time() + last['eta_hours'] * 3600))}"
+                     f"（`{last['key']}`，还需 {last['eta_hours']:.1f} 小时）；之后由调度器在 CPU 上评估。")
+    lines.append(f"- 是否需要接管调度：{meta['takeover']}。")
     lines.append(f"- 异常 {len(anomalies)} 条。" + (" " + "；".join(a["text"] for a in anomalies[:6]) if anomalies else ""))
     lines += ["", "## 九个臂", "",
-              "| 臂 | 作业 | 训练设备 | 进度 | 已训 | 主评 | 补评 | 步/秒/作业 | 预计剩余 | 最慢作业 |",
-              "|---|---:|---|---:|---:|---:|---:|---:|---:|---|"]
+              "| 臂 | 作业 | 训练设备 | 进度 | 已训 | 主评 | 补评 | 异常 | 步/秒/作业 | 预计剩余 | 最慢作业 |",
+              "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---|"]
     for algo in ROUND_DEVICE:
         held = arms.get(algo, [])
         if not held:
@@ -807,11 +822,21 @@ def render_status(ctx, jobs, anomalies, meta):
             f"| `{algo}` | {len(held)} | {held[0]['device']} | {100 * step / (BUDGET * len(held)):.1f}% | "
             f"{trained} | {sum(job['evidence'].get(job['main_mode']) == RAW for job in held)} | "
             f"{sum(job['state'] in ('supplementary_done', 'sealed') for job in held)} | "
+            f"{sum(1 for job in held if job['problems'])} | "
             f"{sorted(rates)[len(rates) // 2] if rates else 0:.1f} | {max(etas) if etas else 0:.1f} 小时 | "
             f"`{max(held, key=lambda job: -(job['eta_hours'] or 0))['key']}` |")
     lines += ["", "## 设备与配额", ""]
     for line in meta.get("devices", []):
         lines.append(line)
+    lines += ["", "## 可恢复步数", "",
+              "训练代码每 200,000 步保存一次续训状态（冻结配置，不能改）；下面是备份里最新一份状态落后于当前步数的距离。"]
+    for device in ("cuda", "cpu"):
+        held = [job for job in live if job["device"] == device and job["trained"] is False]
+        if held:
+            lag = sorted(job["logged_step"] - (job["durable_step"] or 0) for job in held)
+            lines.append(f"- {device.upper()}，{len(held)} 个作业：最少 {lag[0]:,} 步，中位 {lag[len(lag) // 2]:,} 步，"
+                         f"最多 {lag[-1]:,} 步；最近一次保存于 "
+                         f"{max(job['durable_state_written'] or '' for job in held)}。")
     lines += ["", "## 等待 CPU 侧交付的原件", ""]
     lines += inbound_lines(jobs)
     lines += ["", "## 备份", ""]
@@ -954,7 +979,7 @@ def build(args):
         devices.append(f"- 最慢作业 `{job['key']}`：{job['logged_step']:,} / {BUDGET:,} 步，"
                        f"{job['steps_per_s'] or 0:.1f} 步/秒，预计还需 {job['eta_hours'] or 0:.1f} 小时"
                        f"（{time.strftime('%m-%d %H:%M', time.localtime(time.time() + (job['eta_hours'] or 0) * 3600))}）。")
-    meta = dict(takeover=args.takeover, devices=devices, backup=args.backup_note,
+    meta = dict(takeover=args.takeover or takeover_text(args.root), devices=devices, backup=args.backup_note,
                 sources=[f"- 训练代码：`{args.frozen_head}`；报告代码：`{args.report_head}`；"
                          f"存档判定文件：`{Path(args.archived_verdict).name}`（{ctx['archived']['generated_at']}）。"])
     handoff = read_json(Path(args.code_root) / "handoff" / "handoff.json") or {"jobs": []}
@@ -1018,12 +1043,15 @@ def main(argv=None):
     parser.add_argument("--frozen-head", default="unknown")
     parser.add_argument("--report-head", default="unknown")
     parser.add_argument("--node", default=None)
-    parser.add_argument("--takeover", default="否（调度器在运行，锁在，无需接管）")
+    parser.add_argument("--takeover", default=None, help="default: decided from the scheduler process and the lock")
     parser.add_argument("--backup-note", action="append", default=[])
     parser.add_argument("--docs", nargs="*", default=[])
     parser.add_argument("--note", action="append", default=[])
     args = parser.parse_args(argv)
-    return build(args)
+    try:
+        return build(args)
+    finally:
+        shutil.rmtree(Path(args.out) / "gpu" / ".work", ignore_errors=True)   # nothing half-written stays
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -301,3 +302,20 @@ def test_fleet_keys_separate_the_handed_off_from_the_lost(tmp):
     again = next(row for row in rows if row["state"] == "rerun_elsewhere")
     assert (again["algo"], again["task"], again["train_seed"], again["owner"]) == ("mbpo", "walker2d", 4, "cpu")
     assert rows[0]["state"] == "handed_off_20261119" and rows[0]["evidence"] == "archived_seed"
+
+
+def test_takeover_is_needed_only_when_the_scheduler_is_gone(tmp, monkeypatch):
+    seen = []
+
+    def pgrep(*args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, stdout=" ".join(seen) + "\n", stderr="")
+    monkeypatch.setattr(H.subprocess, "run", pgrep)
+    lock = tmp / "results" / ".launcher.lock"
+    lock.parent.mkdir()
+    lock.touch()
+    seen[:] = ["4242"]
+    assert H.takeover_text(lock.parent).startswith("否。调度器在运行（进程 4242）")
+    lock.unlink()
+    assert H.takeover_text(lock.parent).startswith("否。调度器在运行，但调度锁文件不在")
+    seen[:] = []
+    assert H.takeover_text(lock.parent).startswith("是。调度器进程已不在")
