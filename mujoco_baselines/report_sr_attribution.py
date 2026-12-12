@@ -12,6 +12,13 @@ Reads, all read-only:
                        manifest and freeze receipt under <root>/reports/sr_rma/
   original RMA         <rma-episodes-root>/shared/rma/<task>/episodes.parquet (no receipts)
   supplementary        <analysis-root>/analysis_manifest.jsonl and z_decode_manifest.jsonl
+  archived verdict     --archived-verdict: an attribution_verdict.json of an earlier run.  The
+                       evaluations it holds per seed (those of a result root that no longer
+                       exists) stand in for episodes that cannot be read, under the source
+                       `archived:verdict-<date>`; an evaluation of a live root always wins.
+                       Its seed-averaged tables (external grids, learning curves, decodability,
+                       compute) are carried over for the arms it alone evaluated and merged
+                       by seed count with the arms that have seeds on both sides.
   recipe               configs/sr_rma/attribution_v1.json (contrasts C1-C9 and the gate rule)
 
 Conventions (mujoco_baselines/stats_attr.py): the primary metric is `full`, the mean over
@@ -24,7 +31,9 @@ adjustment runs over every (task x contrast) pair of a table.
 
 Missing data is a gap ("-" in the tables, listed in the verdict JSON); inconsistent data
 (a receipt whose checkpoint digest disagrees with its training receipt, duplicate episodes,
-non-finite returns, a manifest row whose files are missing) raises.
+non-finite returns, a manifest row whose files are missing) raises.  A row recomputed from
+the archived per-seed values over exactly the seeds of the archived verdict must equal
+that row; anything else raises.
 """
 from __future__ import annotations
 
@@ -164,6 +173,9 @@ class Store:
     provenance: dict = field(default_factory=dict)    # (root, protocol) -> {commits, config_hashes: {algo: set}}
     gaps: list = field(default_factory=list)
     notes: list = field(default_factory=list)
+    archived: dict = field(default_factory=dict)      # what only the archived verdict holds:
+    # generated_at, external {(algo, task, family): row}, curves {(algo, task, step): row},
+    # decodability {(algo, task): row}, compute {(algo, task): row}, decoded {(algo, task, seed)}
 
     def evaluation(self, algo, task, mode):
         return self.evaluations.get((algo, task, mode), {})
@@ -464,30 +476,316 @@ def load_decode(store, root):
 
 
 def curve_table(store):
-    """Seed-averaged return of the inference-only snapshots, per arm, task and training step."""
-    rows = []
+    """Seed-averaged return of the inference-only snapshots, per arm, task and training step.
+
+    The points of this container come from its analysis manifest.  The archived verdict keeps
+    only the seed averages of its own, for the seeds it still holds; where both exist for a
+    step they are merged by seed count.
+    """
+    rows = {}
     for (algo, task), points in sorted(store.curves.items()):
         for step in sorted({position[1] for position in points}):
             chosen = [point for (seed, at), point in points.items() if at == step]
             nominal = [point["nominal"] for point in chosen if point["nominal"] is not None]
-            rows.append(dict(
+            rows[(algo, task, step)] = dict(
                 algo=algo, task=task, step=step, n=len(chosen),
                 mean=sum(point["mean"] for point in chosen) / len(chosen),
                 nominal=sum(nominal) / len(nominal) if nominal else None,
-                cells=sorted({point["cells"] for point in chosen})))
-    return rows
+                cells=sorted({point["cells"] for point in chosen}))
+    for (algo, task, step), old in sorted(store.archived.get("curves", {}).items()):
+        if not archived_seeds(store, algo, task):
+            continue  # the snapshots of these seeds are scored on this container
+        live = rows.get((algo, task, step))
+        if live is None:
+            rows[(algo, task, step)] = dict(old, archived=True)
+        else:
+            rows[(algo, task, step)] = dict(
+                live, n=old["n"] + live["n"],
+                mean=merge_mean(live["mean"], live["n"], old["mean"], old["n"]),
+                nominal=merge_mean(live["nominal"], live["n"], old["nominal"], old["n"]),
+                cells=sorted(set(old["cells"]) | set(live["cells"])), archived_seeds=old["n"])
+    return [rows[key] for key in sorted(rows)]
 
 
 def expected_analysis(store):
     """The supplementary evaluations every archived SR checkpoint should have."""
+    decoded = store.archived.get("decoded", set())
+    listed = {(gap["kind"], gap["algo"], gap["task"], gap["mode"], gap["seed"]) for gap in store.gaps}
+
+    def lack(kind, algo, task, mode, seed):
+        if (kind, algo, task, mode, seed) not in listed:
+            listed.add((kind, algo, task, mode, seed))
+            store.gap(kind, algo, task, mode, seed)
+
     for arm in ARMS:
         for task in TASKS:
             for seed in sorted(store.evaluation(arm.algo, task, arm.primary_mode)):
                 for mode in arm.analysis_modes():
                     if (arm.algo, task, seed, mode) not in store.receipts:
-                        store.gap("analysis", arm.algo, task, mode, seed)
-                if arm.family == "sr" and (arm.algo, task, seed) not in store.decode:
-                    store.gap("decodability", arm.algo, task, "z_decode", seed)
+                        lack("analysis", arm.algo, task, mode, seed)
+                if arm.family == "sr" and (arm.algo, task, seed) not in store.decode \
+                        and (arm.algo, task, seed) not in decoded:
+                    lack("decodability", arm.algo, task, "z_decode", seed)
+
+
+# --------------------------------------------------------------------------- #
+# the archived verdict: evaluations whose episodes no longer exist             #
+# --------------------------------------------------------------------------- #
+def archived_values(verdict):
+    """{(algo, task, mode): {seed: {metric: value}}}: every per-seed value of an archived verdict.
+
+    The verdict of an earlier run keeps the per-seed values in its tables: T1, the members
+    and the contrast rows of T2-T4, the summaries of T3 and T4, and C1-C9.  A value that two
+    tables hold must agree, which checks the archive against itself.
+    """
+    values = {}
+
+    def put(algo, task, mode, seeds, vals, metric, where):
+        for seed, value in zip(seeds, vals):
+            if value is None:
+                continue
+            known = values.setdefault((algo, task, mode), {}).setdefault(seed, {})
+            if metric in known and known[metric] != value:
+                raise ValueError(f"the archived verdict disagrees with itself on {algo}/{task}/{mode}"
+                                 f"/seed{seed} {metric}: {known[metric]} and {value} ({where})")
+            known[metric] = value
+
+    def sides(row, left, right, task, where):
+        for algo, mode, seeds, vals in ((left[0], left[1], row["left_seeds"], row["left_values"]),
+                                        (right[0], right[1], row["right_seeds"], row["right_values"])):
+            put(algo, task, mode, seeds, vals, "full", where)
+        for metric, effect in (row.get("secondary") or {}).items():
+            put(left[0], task, left[1], effect["left_seeds"], effect["left_values"], metric, where)
+            put(right[0], task, right[1], effect["right_seeds"], effect["right_values"], metric, where)
+
+    def rule(algo):
+        return ARM_OF[algo].primary_mode
+
+    for row in verdict["t1"]:
+        for metric, stat in row["metrics"].items():
+            put(row["algo"], row["task"], row["mode"], stat["seeds"], stat["values"], metric, "T1")
+    for name in ("factorial", "supervision"):
+        group = verdict["t2"][name]
+        for member in group["members"]:
+            put(member["algo"], member["task"], member["mode"], member["seeds"], member["values"],
+                "full", f"T2 {name}")
+        for row in group["rows"]:
+            sides(row, (row["algo"], rule(row["algo"])), (REFERENCE, rule(REFERENCE)), row["task"],
+                  f"T2 {name}")
+    for group in verdict["t3"]["groups"]:
+        for mode, stat in group["summaries"].items():
+            put(group["algo"], group["task"], mode, stat["seeds"], stat["values"], "full", "T3")
+    for row in verdict["t3"]["rows"]:
+        left, right = row["contrast"].split(" − ")
+        sides(row, (row["algo"], left), (row["algo"], right), row["task"], "T3")
+    for group in verdict["t4"]["groups"]:
+        for mode, stat in group["summaries"].items():
+            put(group["algo"], group["task"], rule(group["algo"]) if mode == "normal" else mode,
+                stat["seeds"], stat["values"], "full", "T4")
+    for row in verdict["t4"]["rows"]:
+        left, right = (rule(row["algo"]) if name == "normal" else name
+                       for name in row["contrast"].split(" − "))
+        sides(row, (row["algo"], left), (row["algo"], right), row["task"], "T4")
+    for row in verdict["contrasts"]:
+        sides(row, (row["left_algo"], row["left_mode"]), (row["right_algo"], row["right_mode"]),
+              row["task"], row["id"])
+    return values
+
+
+def load_verdict(store, path):
+    """An archived verdict stands in for the evaluations whose result root no longer exists.
+
+    Every per-seed evaluation it holds and the live roots do not enters the store without a
+    checkpoint digest; an evaluation read from a live root always wins.  Its supplementary
+    evaluations survive only as seed averages (external grids, learning curves, decodability,
+    compute): those are kept apart in `store.archived` and merged by the table builders.
+    """
+    verdict = read_required(Path(path))
+    absent = [name for name in ("generated_at", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "contrasts")
+              if name not in verdict]
+    absent += [f"t4.{name}" for name in ("rows", "groups", "between_cell_variance", "decodability")
+               if name not in (verdict.get("t4") or {})]
+    if absent:
+        raise ValueError(f"{path}: not an attribution verdict ({', '.join(absent)} is absent)")
+    date = str(verdict["generated_at"])[:10]
+    source = f"archived:verdict-{date}"
+    store.archived.update(generated_at=verdict["generated_at"], path=str(Path(path)))
+    filled = 0
+    for (algo, task, mode), seeds in sorted(archived_values(verdict).items()):
+        for seed, metrics in sorted(seeds.items()):
+            if seed not in store.evaluation(algo, task, mode):
+                lacking = [metric for metric in S.METRICS if metrics.get(metric) is None]
+                if lacking:
+                    store.note("archived", f"{algo} {task} {mode} seed{seed}: the archived verdict "
+                               f"keeps no {', '.join(lacking)}")
+                store.add(algo, task, mode, seed, dict(metrics), None, source)
+                filled += 1
+    # the supplementary evaluations of the archive belong to checkpoints of seeds whose
+    # primary evaluation it supplies; a seed evaluated on this container has another checkpoint
+    from_archive = {(algo, task, seed) for algo in ARM_OF for task in TASKS
+                    for seed in archived_seeds(store, algo, task)}
+    # a gap recorded by a live root whose evaluation the archived verdict holds is no gap
+    store.gaps = [gap for gap in store.gaps
+                  if gap["kind"] not in ("formal", "archived", "supplementary")
+                  or gap["seed"] not in store.evaluation(gap["algo"], gap["task"], gap["mode"])]
+    archived = store.archived
+    for group in verdict["t4"]["groups"]:  # the interventions of an archived checkpoint
+        for mode, stat in group["summaries"].items():
+            if mode != "normal":
+                for seed in stat["seeds"]:
+                    if (group["algo"], group["task"], seed) in from_archive:
+                        store.receipts.setdefault((group["algo"], group["task"], seed, mode), dict(
+                            archived=True, checkpoint_sha256=None, base_mode=ARM_OF[group["algo"]].primary_mode))
+    for entry in verdict["t4"]["between_cell_variance"]:
+        for seed, value in zip(entry["seeds"], entry["values"]):
+            if (entry["algo"], entry["task"], seed) not in from_archive:
+                continue
+            for mode in INTERVENTIONS:
+                receipt = store.receipts.get((entry["algo"], entry["task"], seed, mode))
+                if receipt is not None and receipt.get("archived"):
+                    receipt["z"] = dict(between_cell_variance=value, fallback_cells=0)
+    for row in verdict["t6"]:  # an external grid of an archived checkpoint
+        for seed in row["seeds"]:
+            if (row["algo"], row["task"], seed) in from_archive:
+                store.receipts.setdefault((row["algo"], row["task"], seed, row["family"]), dict(archived=True))
+    archived["external"] = {(row["algo"], row["task"], row["family"]): row for row in verdict["t6"]}
+    archived["curves"] = {(row["algo"], row["task"], row["step"]): row for row in verdict["t7"]}
+    archived["decodability"] = {(row["algo"], row["task"]): row for row in verdict["t4"]["decodability"]}
+    archived["decoded"] = {(row["algo"], row["task"], seed) for row in verdict["t4"]["decodability"]
+                           for seed in row["seeds"]} & from_archive
+    archived["compute"] = {(row["algo"], row["task"]): row for row in verdict["t5"]}
+    store.notes += [dict(scope=f"archived {date}", text=note["text"]) for note in verdict.get("anomalies", [])]
+    archived["verdict"] = verdict
+    for gap in verdict.get("gaps", []):  # what the archive already lacked is still lacking
+        if gap["kind"] not in ("analysis", "decodability"):
+            continue
+        algo, task, seed, mode = gap["algo"], gap["task"], gap["seed"], gap["mode"]
+        entry = store.evaluation(algo, task, ARM_OF[algo].primary_mode).get(seed)
+        done = ((algo, task, seed, mode) in store.receipts if gap["kind"] == "analysis"
+                else (algo, task, seed) in store.decode)
+        if entry is not None and entry["source"] == source and not done:
+            store.gaps.append(dict(gap, reason=f"absent already in the archived verdict of {date}"))
+    return filled
+
+
+def archived_seeds(store, algo, task):
+    """The seeds of an (arm, task) whose primary evaluation is read from the archived verdict."""
+    evaluation = store.evaluation(algo, task, ARM_OF[algo].primary_mode)
+    return {seed for seed, entry in evaluation.items() if entry["source"].startswith("archived:verdict-")}
+
+
+def archived_part(store, algo, task, seeds, live, what):
+    """The seeds of an archived seed average that this container does not evaluate itself.
+
+    None when nothing is left to merge: either every seed of the average is evaluated here
+    (the live value stands), or a seed of it is evaluated here while its formal evaluation is
+    not (the average mixes another checkpoint's evaluations, so it is left out with a note).
+    """
+    left = set(seeds) - set(live)
+    if not left:
+        return None
+    if left != set(seeds) or not set(seeds) <= archived_seeds(store, algo, task):
+        store.note("archived", f"{what}: the archived seed average is left out because some of its "
+                   "seeds are evaluated on this container")
+        return None
+    return left
+
+
+def merge_mean(new, new_n, old, old_n):
+    """The mean over the seeds of two seed averages; a side without a value contributes nothing."""
+    if new is None and old is None:
+        return None
+    if new is None:
+        return old
+    if old is None:
+        return new
+    return (new * new_n + old * old_n) / (new_n + old_n)
+
+
+def external_tables(store):
+    """The external grids of this container, merged with the archived ones per arm and task."""
+    archived = store.archived.get("external", {})
+    groups, seen = PA.external_tables(store), set()
+    for group in groups:
+        row = archived.get((group["algo"], group["task"], group["family"]))
+        seen.add((group["algo"], group["task"], group["family"]))
+        if row is None:
+            continue
+        if archived_part(store, group["algo"], group["task"], row["seeds"], group["seeds"],
+                         f"{group['algo']} {group['task']} {group['family']}") is None:
+            continue
+        old = {tuple(cell["level"]): cell for cell in row["cells"]}
+        cells = []
+        for cell in group["cells"]:
+            before = old.get(tuple(cell["level"]))
+            cells.append(cell if before is None else dict(
+                cell, n_seeds=before["n_seeds"] + cell["n_seeds"],
+                mean=merge_mean(cell["mean"], cell["n_seeds"], before["mean"], before["n_seeds"])))
+        group.update(cells=cells, n_seeds=row["n_seeds"] + group["n_seeds"],
+                     seeds=sorted(set(row["seeds"]) | set(group["seeds"])), archived_seeds=list(row["seeds"]),
+                     rules=sorted(set(group["rules"]) | set(row["rules"])),
+                     primary_rules=sorted(set(group["primary_rules"]) | set(row["primary_rules"])))
+    groups += [dict(row, archived_seeds=list(row["seeds"])) for key, row in sorted(archived.items())
+               if key not in seen
+               and archived_part(store, *key[:2], row["seeds"], (), f"{key[0]} {key[1]} {key[2]}") is not None]
+    return sorted(groups, key=lambda group: (group["algo"], group["task"], group["family"]))
+
+
+def decodability_table(store):
+    """Decodability of this container, merged with the archived seed averages per arm and task."""
+    archived = store.archived.get("decodability", {})
+    rows = []
+    for row in PA.decodability_table(store):
+        old = archived.get((row["algo"], row["task"]))
+        if old is None:
+            rows.append(row)
+            continue
+        if archived_part(store, row["algo"], row["task"], old["seeds"], row["seeds"],
+                         f"{row['algo']} {row['task']} decodability") is None:
+            rows.append(row)
+            continue
+        new_n, old_n = row["n_seeds"], old["n_seeds"]
+        trained = bool(old["probe_trained"]) and row["probe_trained"]
+        rows.append(dict(
+            row, seeds=sorted(set(old["seeds"]) | set(row["seeds"])), n_seeds=new_n + old_n,
+            probe_trained=trained, archived_seeds=list(old["seeds"]),
+            flag=row["flag"] if row["flag"] == old["flag"] else
+            "probe head trained for some seeds only",
+            between_variance_fraction=merge_mean(row["between_variance_fraction"], new_n,
+                                                 old["between_variance_fraction"], old_n),
+            ridge_r2={name: merge_mean(row["ridge_r2"][name], new_n, old["ridge_r2"][name], old_n)
+                      for name in ("all", "in_range", "out_of_range")},
+            probe_head_r2={name: merge_mean(row["probe_head_r2"][name], new_n, old["probe_head_r2"][name], old_n)
+                           for name in ("mass", "friction", "mean")},
+            samples=merge_mean(row["samples"], new_n, old["samples"], old_n),
+            base_modes=sorted(set(row["base_modes"]) | set(old["base_modes"]))))
+    seen = {(row["algo"], row["task"]) for row in rows}
+    rows += [dict(row, archived_seeds=list(row["seeds"])) for key, row in sorted(archived.items())
+             if key not in seen
+             and archived_part(store, *key, row["seeds"], (), f"{key[0]} {key[1]} decodability") is not None]
+    return sorted(rows, key=lambda row: (row["algo"], row["task"]))
+
+
+def merge_compute(row, old):
+    """One (arm, task) of the compute table: the job folders of this container and the archived
+    seeds; a seed trained again counts its new training."""
+    archived = set(old["seeds"])
+    if archived <= set(row["seeds"]):
+        return row
+    walls, rss = dict(old["train_wall_s"]), dict(old["peak_rss_bytes"])
+    walls.update(row["train_wall_s"])
+    rss.update(row["peak_rss_bytes"])
+    seeds = sorted(archived | set(row["seeds"]))
+    prefetched = dict(old["phase1_prefetched_wall_s"])
+    prefetched.update(row["phase1_prefetched_wall_s"])
+    return dict(row, seeds=seeds, n_jobs=len(seeds), n_trained=len(walls),
+                train_wall_s=walls, peak_rss_bytes=rss,
+                mean_train_wall_s=float(np.mean(list(walls.values()))) if walls else None,
+                max_peak_rss_bytes=max(rss.values()) if rss else None,
+                phase1_prefetched_wall_s=prefetched,
+                devices=sorted(set(old["devices"]) | set(row["devices"])),
+                parameters=row["parameters"] if row["parameters"] is not None else old["parameters"],
+                archived_seeds=sorted(archived - set(row["seeds"])))
 
 
 # --------------------------------------------------------------------------- #
@@ -507,10 +805,15 @@ def seed_interval(values):
 
 
 def paired_inputs(store, algo, task, left_mode, right_mode):
-    """Two evaluation rules of one checkpoint; the seeds both rules scored, with equal digests."""
+    """Two evaluation rules of one checkpoint; the seeds both rules scored, with equal digests.
+
+    An evaluation read from the archived verdict carries no digest: two such evaluations
+    of one seed were checked against each other when that verdict was built.
+    """
     left, right = store.evaluation(algo, task, left_mode), store.evaluation(algo, task, right_mode)
     for seed in set(left) & set(right):
-        if left[seed]["checkpoint_sha256"] != right[seed]["checkpoint_sha256"]:
+        digests = (left[seed]["checkpoint_sha256"], right[seed]["checkpoint_sha256"])
+        if None not in digests and digests[0] != digests[1]:
             raise ValueError(f"{algo}/{task}/seed{seed}: {left_mode} and {right_mode} "
                              "evaluated different checkpoints")
     return left, right
@@ -600,8 +903,10 @@ def main_table(store):
             metrics = {}
             for metric in TABLE_METRICS:
                 values = PA.series(evaluation, metric)
+                # in seed order whatever order the seeds were loaded in (a sum depends on its order
+                # at the last digit)
                 metrics[metric] = dict(seeds=sorted(values), values=[values[s] for s in sorted(values)],
-                                       **seed_interval(list(values.values())))
+                                       **seed_interval([values[s] for s in sorted(values)]))
             rows.append(dict(algo=algo, label=arm.label, task=task, mode=arm.primary_mode,
                              sources=sorted({entry["source"] for entry in evaluation.values()}),
                              metrics=metrics))
@@ -728,7 +1033,7 @@ def mechanism_tables(store):
                 entry = store.evaluation(arm.algo, task, base).get(seed) if base else None
                 if entry is None or entry["checkpoint_sha256"] != digest:
                     raise ValueError(f"{arm.algo}/{task}/seed{seed}: the interventions evaluated checkpoint "
-                                     f"{digest[:12]}, not the archived one under {base!r}")
+                                     f"{str(digest)[:12]}, not the archived one under {base!r}")
                 normal[seed], rules[seed] = entry, base
                 for mode, receipt in receipts.items():
                     entry = store.evaluation(arm.algo, task, mode).get(seed)
@@ -757,7 +1062,7 @@ def mechanism_tables(store):
                                  mean=float(np.mean(list(spread.values()))) if spread else None))
     PA.holm_family(rows)
     return dict(rows=rows, groups=groups, between_cell_variance=variance,
-                decodability=PA.decodability_table(store))
+                decodability=decodability_table(store))
 
 
 def inference_parameters(path):
@@ -781,6 +1086,7 @@ def inference_parameters(path):
 
 
 def compute_table(store):
+    archived = store.archived.get("compute", {})
     rows = []
     for arm in ARMS:
         for task in TASKS:
@@ -807,7 +1113,7 @@ def compute_table(store):
                     except Exception as exc:  # an unreadable checkpoint is reported, not fatal
                         problem = f"{path}: {type(exc).__name__}: {exc}"
                     break
-            rows.append(dict(
+            row = dict(
                 algo=arm.algo, label=arm.label, task=task, n_jobs=len(jobs), seeds=[seed for seed, _ in jobs],
                 devices=sorted({str(value) for value in devices.values()}), n_trained=len(walls),
                 train_wall_s={str(seed): value for seed, value in walls.items()},
@@ -815,8 +1121,136 @@ def compute_table(store):
                 mean_train_wall_s=float(np.mean(list(walls.values()))) if walls else None,
                 phase1_prefetched_wall_s={str(seed): value for seed, value in prefetched.items()},
                 max_peak_rss_bytes=max(rss.values()) if rss else None,
-                parameters=parameters, checkpoint_problem=problem))
+                parameters=parameters, checkpoint_problem=problem)
+            old = archived.get((arm.algo, task))
+            rows.append(merge_compute(row, old) if old is not None else row)
     return rows
+
+
+# --------------------------------------------------------------------------- #
+# the archived verdict must be reproduced wherever its seeds are the same       #
+# --------------------------------------------------------------------------- #
+EFFECT = ("metric", "same_checkpoint", "left_n", "right_n", "left_seeds", "right_seeds", "left_values",
+          "right_values", "left_mean", "right_mean", "difference", "ci_low", "ci_high", "t", "df", "p",
+          "test", "per_seed", "differences", "reason")
+SUMMARY = ("seeds", "values", "mean", "sd", "ci_low", "ci_high")
+
+
+def agree(new, old, what):
+    """Raise unless two plain structures are equal, number for number."""
+    if isinstance(new, dict) and isinstance(old, dict):
+        if set(new) != set(old):
+            raise ValueError(f"{what}: keys differ from the archived verdict: {sorted(set(new) ^ set(old))}")
+        for key in new:
+            agree(new[key], old[key], f"{what}.{key}")
+    elif isinstance(new, list) and isinstance(old, list):
+        if len(new) != len(old):
+            raise ValueError(f"{what}: {len(new)} items here, {len(old)} in the archived verdict")
+        for index, (first, second) in enumerate(zip(new, old)):
+            agree(first, second, f"{what}[{index}]")
+    elif isinstance(new, float) and isinstance(old, float):
+        if not (new == old or math.isclose(new, old, rel_tol=1e-12, abs_tol=1e-12)):
+            raise ValueError(f"{what}: {new!r} here, {old!r} in the archived verdict")
+    elif new != old:
+        raise ValueError(f"{what}: {new!r} here, {old!r} in the archived verdict")
+
+
+def check_archived(result, store):
+    """Every row rebuilt from the archived per-seed values must equal the row of the archive.
+
+    Only rows whose every seed is read from the archived verdict are compared: a row with a
+    seed evaluated on this container is a new row.  Holm-adjusted p-values depend on the whole
+    table, so they are not compared (the gate's C3 adjusts over its own three tasks only, and
+    is).  The seed averages only the archive holds (external grids, learning curves,
+    decodability) are carried over as they are: nothing is left to recompute them from.
+    """
+    verdict, count = store.archived["verdict"], 0
+    date = verdict["generated_at"][:10]
+
+    def one(rows, what, **keys):
+        found = [row for row in rows if all(row[key] == value for key, value in keys.items())]
+        if len(found) != 1:
+            raise ValueError(f"{what}: {len(found)} rows here, the archived verdict has one")
+        return found[0]
+
+    def archived(algo, task, seeds):
+        return set(seeds) <= archived_seeds(store, algo, task)
+
+    def summary(new, old, algo, task, what):
+        nonlocal count
+        if old["n"] and new["seeds"] == old["seeds"] and archived(algo, task, old["seeds"]):
+            agree({key: new[key] for key in SUMMARY}, {key: old[key] for key in SUMMARY}, what)
+            count += 1
+
+    def effect(new, old, left, right, task, what):
+        nonlocal count
+        if old["difference"] is None or (new["left_seeds"], new["right_seeds"]) != (
+                old["left_seeds"], old["right_seeds"]):
+            return
+        if not (archived(left, task, old["left_seeds"]) and archived(right, task, old["right_seeds"])):
+            return
+        agree({key: new.get(key) for key in EFFECT}, {key: old.get(key) for key in EFFECT}, what)
+        for metric, held in (old.get("secondary") or {}).items():
+            agree({key: new["secondary"][metric].get(key) for key in EFFECT},
+                  {key: held.get(key) for key in EFFECT}, f"{what} {metric}")
+        count += 1
+
+    for old in verdict["t1"]:
+        new = one(result["t1"], f"T1 {old['algo']} {old['task']} {date}", algo=old["algo"], task=old["task"])
+        for metric, stat in old["metrics"].items():
+            summary(new["metrics"][metric], stat, old["algo"], old["task"],
+                    f"T1 {old['algo']} {old['task']} {metric} {date}")
+    for name in ("factorial", "supervision"):
+        for old in verdict["t2"][name]["members"]:
+            new = one(result["t2"][name]["members"], f"T2 {name} {old['algo']} {old['task']} {date}",
+                      algo=old["algo"], task=old["task"])
+            summary(new, old, old["algo"], old["task"], f"T2 {name} {old['algo']} {old['task']} {date}")
+        for old in verdict["t2"][name]["rows"]:
+            new = one(result["t2"][name]["rows"], f"T2 {name} {old['algo']} {old['task']} {date}",
+                      algo=old["algo"], task=old["task"])
+            effect(new, old, old["algo"], REFERENCE, old["task"], f"T2 {name} {old['algo']} {old['task']} {date}")
+    for name, short in (("t3", "T3"), ("t4", "T4")):
+        for old in verdict[name]["groups"]:
+            new = one(result[name]["groups"], f"{short} {old['algo']} {old['task']} {date}",
+                      algo=old["algo"], task=old["task"])
+            for mode, stat in old["summaries"].items():
+                summary(new["summaries"][mode], stat, old["algo"], old["task"],
+                        f"{short} {old['algo']} {old['task']} {mode} {date}")
+        for old in verdict[name]["rows"]:
+            new = one(result[name]["rows"], f"{short} {old['algo']} {old['task']} {old['contrast']} {date}",
+                      algo=old["algo"], task=old["task"], contrast=old["contrast"])
+            effect(new, old, old["algo"], old["algo"], old["task"],
+                   f"{short} {old['algo']} {old['task']} {old['contrast']} {date}")
+    for old in verdict["t4"]["between_cell_variance"]:
+        new = one(result["t4"]["between_cell_variance"], f"T4 {old['algo']} {old['task']} z {date}",
+                  algo=old["algo"], task=old["task"])
+        if old["n"] and new["seeds"] == old["seeds"] and archived(old["algo"], old["task"], old["seeds"]):
+            agree([new["values"], new["mean"]], [old["values"], old["mean"]],
+                  f"T4 {old['algo']} {old['task']} between-cell variance {date}")
+            count += 1
+    for old in verdict["t5"]:
+        new = one(result["t5"], f"T5 {old['algo']} {old['task']} {date}", algo=old["algo"], task=old["task"])
+        seeds = set(new.get("archived_seeds", []))  # a seed with a job folder here has new timings
+        for field in ("train_wall_s", "peak_rss_bytes"):
+            agree({seed: new[field][seed] for seed in old[field] if int(seed) in seeds},
+                  {seed: value for seed, value in old[field].items() if int(seed) in seeds},
+                  f"T5 {old['algo']} {old['task']} {field} {date}")
+    for old in verdict["contrasts"]:
+        new = one(result["contrasts"], f"{old['id']} {old['task']} {old['contrast']} {date}",
+                  id=old["id"], task=old["task"], contrast=old["contrast"])
+        effect(new, old, old["left_algo"], old["right_algo"], old["task"],
+               f"{old['id']} {old['task']} {old['contrast']} {date}")
+    gate, old = result["gate"], verdict["gate"]
+    if old["state"] == "READY" and gate["state"] == "READY":
+        for cid, name in (("C3", "c3"), ("C1", "c1"), ("C2", "c2")):
+            flags = old["c3"].items() if name == "c3" else old[name]["per_task"].items()
+            for task, flag in flags:
+                row = one(result["contrasts"], f"gate {cid} {task} {date}", id=cid, task=task)
+                if archived(row["left_algo"], task, row["left_seeds"]) and archived(
+                        row["right_algo"], task, row["right_seeds"]):
+                    agree(gate["c3"][task] if name == "c3" else gate[name]["per_task"][task], flag,
+                          f"gate {cid} {task} {date}")
+    return count
 
 
 # --------------------------------------------------------------------------- #
@@ -864,7 +1298,8 @@ def gate_state(store, rows, recipe):
     return gate
 
 
-def build(roots, grid, recipe_path=None):
+def build(roots, grid, recipe_path=None, archived=None):
+    """The whole report.  `archived` is the attribution_verdict.json of an earlier run, if any."""
     store = Store()
     recipe = read_required(Path(recipe_path) if recipe_path else ROOT / sr.ATTRIBUTION_RECIPE)
     specs = parse_contrasts(recipe)
@@ -874,10 +1309,12 @@ def build(roots, grid, recipe_path=None):
             load_source(store, root_key, roots[root_key], arm, protocol, grid)
     check_provenance(store)
     load_analysis(store, roots["analysis_root"], grid)
+    if archived is not None:
+        load_verdict(store, archived)
     expected_analysis(store)
     rows = contrast_rows(store, specs)
     PA.holm_family(rows)
-    return PA.plain(dict(
+    result = PA.plain(dict(
         generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         sources={name: str(path) for name, path in roots.items()},
         recipe=dict(path=str(Path(recipe_path) if recipe_path else ROOT / sr.ATTRIBUTION_RECIPE),
@@ -889,10 +1326,20 @@ def build(roots, grid, recipe_path=None):
             alpha=S.ALPHA, holm="over every (task x contrast) pair with a test, inside each table",
             cells={task: grid.cells(task) for task in TASKS}, episodes_per_cell=len(grid.reset_seeds)),
         t1=main_table(store), t2=factorial_tables(store, recipe), t3=deployment_table(store),
-        t4=mechanism_tables(store), t5=compute_table(store), t6=PA.external_tables(store),
+        t4=mechanism_tables(store), t5=compute_table(store), t6=external_tables(store),
         t7=curve_table(store),
         contrasts=rows, gate=gate_state(store, rows, recipe),
         gaps=store.gaps, anomalies=store.notes))
+    if archived is not None:
+        verdict = store.archived["verdict"]
+        result["archived"] = dict(path=str(Path(archived)), generated_at=verdict["generated_at"],
+                                  rows_checked=check_archived(result, store))
+        checked = result["archived"]["rows_checked"]
+        result["anomalies"].append(dict(
+            scope="archived", text=f"{checked} row(s) recomputed over exactly the seeds of the archived verdict "
+            f"of {verdict['generated_at'][:10]} equal its rows" if checked else
+            "no evaluation is read from the archived verdict: every evaluation it holds exists on this container"))
+    return result
 
 
 # --------------------------------------------------------------------------- #
@@ -959,6 +1406,13 @@ def header(result):
         *(f"- {name}: `{path}`" for name, path in result["sources"].items()), "",
         f"Recipe: `{result['recipe']['path']}`; its contrasts "
         f"{', '.join(c['id'] for c in result['recipe']['contrasts'])} and the G-P0 gate rule are read from it.", "",
+        *([f"* Archived verdict `{result['archived']['path']}` (generated {result['archived']['generated_at']}): the "
+           "result roots of the arms it evaluated are gone, so their evaluations are read from it as per-seed "
+           "values without episodes, with the provenance "
+           f"`archived:verdict-{result['archived']['generated_at'][:10]}`. Its seed-averaged tables are marked "
+           f"`archived`. {result['archived']['rows_checked']} rows recomputed over exactly the seeds of the "
+           "archived verdict equal its rows."]
+          if result.get("archived") else []), "",
         "* `full` is the mean over grid cells of the per-cell mean return, one value per training seed; "
         "`ood` restricts the cells to those outside the training range, `nominal` is the nominal condition, "
         "`worst10` the worst tenth of the cells, `termination_rate` the fraction of terminated episodes.",
@@ -1046,7 +1500,7 @@ def render(result):
              PA.fmt_small(row["between_variance_fraction"]), PA.fmt_small(row["ridge_r2"]["all"]),
              PA.fmt_small(row["ridge_r2"]["in_range"]), PA.fmt_small(row["ridge_r2"]["out_of_range"]),
              PA.fmt_small(row["probe_head_r2"]["mass"]), PA.fmt_small(row["probe_head_r2"]["friction"]),
-             row["flag"]] for row in t4["decodability"]]
+             archived_note(row, row["flag"])] for row in t4["decodability"]]
     lines += ["Decodability of the context from z, mean over the training seeds.", "",
               *PA.table(headers, body or [[MISSING] * len(headers)]), ""]
 
@@ -1054,11 +1508,13 @@ def render(result):
               "From the job folders: the training device, the wall-clock training time and peak RSS of the "
               "finished trainings, and the parameter count (weight and bias elements) of the inference "
               "networks of a loadable `ckpt/final.pt`. Action scale/bias buffers and normaliser statistics "
-              "are not counted; `critics` are training-only.", "",
+              "are not counted; `critics` are training-only. Seeds marked `archived` were trained before "
+              "the result roots were lost: their device and times come from the archived verdict, measured "
+              "on the earlier container.", "",
               *PA.table(["arm", "task", "device", "job folders (seeds)", "trained",
                          "train wall, h (mean; per seed)", "peak RSS, GiB (max)", "inference parameters"],
                         [[row["label"], row["task"], ", ".join(row["devices"]) or MISSING,
-                          f"{row['n_jobs']} ({', '.join(map(str, row['seeds']))})" if row["n_jobs"] else MISSING,
+                          job_seeds(row),
                           row["n_trained"] if row["n_jobs"] else MISSING,
                           (f"{row['mean_train_wall_s'] / 3600:.2f} (" + " / ".join(
                               f"{row['train_wall_s'][seed] / 3600:.2f}"
@@ -1072,7 +1528,8 @@ def render(result):
 
     lines += ["## T6 External validity — perturbation families outside the training distribution", "",
               "From the analysis manifest: seed-averaged plain mean return at each perturbation level "
-              "(n seeds in the row label). `*` marks the all-nominal cell of the family.", ""]
+              "(n seeds in the row label). `*` marks the all-nominal cell of the family; `archived` "
+              "counts the seeds whose average comes from the archived verdict.", ""]
     for family in EXTERNAL:
         lines += ["", f"### {family} — {PA.FAMILY_TITLE[family]}"]
         for task in TASKS:
@@ -1084,23 +1541,24 @@ def render(result):
             if family == "ext_gain":
                 lines += ["", f"**{task}**", "", *PA.table(
                     ["arm", *(f"gain {level:g}" for level in first)],
-                    [[PA.external_label(g), *(PA.external_cell(g, (level,)) for level in first)] for g in members])]
+                    [[external_label(g), *(PA.external_cell(g, (level,)) for level in first)] for g in members])]
                 continue
             second = sorted({cell["level"][1] for g in members for cell in g["cells"]})
             row_title, column_title = ("damping", "friction") if family == "ext_damping" else ("gravity", "mass")
             lines += ["", f"**{task}**", "", *PA.table(
                 ["arm", row_title, *(f"{column_title} {other:g}" for other in second)],
-                [[PA.external_label(g), f"{level:g}", *(PA.external_cell(g, (level, other)) for other in second)]
+                [[external_label(g), f"{level:g}", *(PA.external_cell(g, (level, other)) for other in second)]
                  for g in members for level in first])]
 
     rows = result["contrasts"]
     lines += ["", "## T7 Learning curves — return of the inference-only snapshots", "",
               "From the analysis manifest: every third test cell and the nominal condition, 10 "
               "episodes per cell, scored at the training step of each snapshot. `mean` averages "
-              "the per-cell means over the grid cells and then over the training seeds.", ""]
+              "the per-cell means over the grid cells and then over the training seeds. Points of "
+              "the archived verdict are seed averages and are marked `archived`.", ""]
     if result.get("t7"):
         lines += PA.table(["arm", "task", "step", "n", "cells", "mean", "nominal"],
-                          [[row["algo"], row["task"], f"{row['step']:,}", row["n"],
+                          [[archived_note(row, row["algo"]), row["task"], f"{row['step']:,}", row["n"],
                             ", ".join(map(str, row["cells"])), PA.fmt(row["mean"]),
                             PA.fmt(row["nominal"]) if row["nominal"] is not None else MISSING]
                            for row in result["t7"]])
@@ -1153,6 +1611,33 @@ def render(result):
                          if flag["any_significant"] else ".")]
     lines += ["", *gap_lines(result)]
     return "\n".join(lines)
+
+
+def job_seeds(row):
+    """Job folders with their seeds, and how many of the seeds come from the archived verdict."""
+    if not row["n_jobs"]:
+        return MISSING
+    text = f"{row['n_jobs']} ({', '.join(map(str, row['seeds']))})"
+    if row.get("archived_seeds"):
+        text += f"; {len(row['archived_seeds'])} archived"
+    return text
+
+
+def external_label(group):
+    text = PA.external_label(group)
+    if group.get("archived_seeds"):
+        text += f" [{len(group['archived_seeds'])} archived]"
+    return text
+
+
+def archived_note(row, flag):
+    """A label with what the archived verdict contributes to the row."""
+    count = row.get("archived_seeds", row.get("archived"))
+    if not count:
+        return flag
+    note = "archived" if count is True else \
+        f"{count if isinstance(count, int) else len(count)} seed(s) archived"
+    return f"{flag} [{note}]" if flag else note
 
 
 def parameters_text(row):
@@ -1227,10 +1712,18 @@ def main(argv=None, grid=None):
                  "analysis_root", "out"):
         parser.add_argument("--" + name.replace("_", "-"), type=Path, default=DEFAULTS[name],
                             help=f"default: {DEFAULTS[name]}")
+    parser.add_argument("--archived-verdict", type=Path,
+                        default=ROOT / "attribution_reports" / "report" / "attribution_verdict.json",
+                        help="attribution_verdict.json of an earlier run: its per-seed evaluations stand in "
+                             "for result roots that no longer exist; default: the one committed with the reports")
+    parser.add_argument("--no-archived-verdict", action="store_true", help="read the live roots only")
     args = parser.parse_args(argv)
     roots = {name: getattr(args, name) for name in DEFAULTS}
+    archived = None if args.no_archived_verdict else args.archived_verdict
     try:
-        result = build(roots, grid or Grid.locked())
+        if archived is not None and not archived.is_file():
+            raise ValueError(f"{archived}: the archived verdict is missing (or pass --no-archived-verdict)")
+        result = build(roots, grid or Grid.locked(), archived=archived)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2

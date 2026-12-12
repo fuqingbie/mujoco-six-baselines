@@ -296,8 +296,10 @@ def roots_of(root):
     return {**{key: root / name for name, key in KEY_OF.items()}, "out": root / "report"}
 
 
-def argv_of(roots):
-    return [item for key, value in roots.items() for item in ("--" + key.replace("_", "-"), str(value))]
+def argv_of(roots, archived=()):
+    """The command line for `roots`; the archived verdict is off unless `archived` gives its arguments."""
+    return [item for key, value in roots.items() for item in ("--" + key.replace("_", "-"), str(value))] + (
+        list(archived) or ["--no-archived-verdict"])
 
 
 def clone(source, target):
@@ -665,3 +667,208 @@ def test_learning_curve_receipts_are_tabulated_by_training_step(world, tmp_path)
     manifest.write_text("\n".join(lines) + "\n")
     with pytest.raises(ValueError, match="matching step"):
         R.build(roots_of(root), GRID)
+
+
+# --------------------------------------------------------------------------- #
+# the archived verdict: the result roots of the first container are gone        #
+# --------------------------------------------------------------------------- #
+def verdict_of(result, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result))
+    return path
+
+
+def effects(rows):
+    return [{key: row.get(key) for key in R.EFFECT} for row in rows]
+
+
+def external_receipts(root, algo, protocol, seeds, shift):
+    """Append the external grids of `seeds` to the analysis manifest of a world."""
+    analysis, receipts = Path(root) / "analysis", []
+    for task in R.TASKS:
+        for seed in seeds:
+            for family in R.EXTERNAL:
+                write_analysis(analysis, receipts, algo, task, seed, family, target(task, seed) + shift,
+                               "external_grid", protocol)
+    with (analysis / "analysis_manifest.jsonl").open("a") as handle:
+        handle.write("".join(json.dumps(row) + "\n" for row in receipts))
+
+
+LOST = ("full", "abl", "rmap", "nobeta", "rma")
+
+
+def test_the_archived_verdict_stands_in_for_the_lost_result_roots(world, tmp_path):
+    before = clone(world, tmp_path / "before")
+    first = R.build(roots_of(before), GRID)
+    archived = verdict_of(first, tmp_path / "archived" / "attribution_verdict.json")
+    after = clone(world, tmp_path / "after")
+    for name in LOST:  # the first container is gone: its roots and its analysis root
+        shutil.rmtree(after / name)
+    shutil.rmtree(after / "analysis")
+    (after / "analysis").mkdir()
+    roots = roots_of(after)
+    lost = R.build(roots, GRID)
+    assert row_of(lost["t1"], algo="sr_full", task="hopper")["metrics"]["full"]["n"] == 0
+    assert lost["gate"]["state"] == "WAITING_FOR_DATA"
+    result = R.build(roots, GRID, archived=archived)
+    # every table of the archive is reproduced over its own seeds
+    without = lambda rows: [{key: value for key, value in row.items() if key != "sources"} for row in rows]  # noqa: E731
+    assert without(result["t1"]) == without(first["t1"])
+    assert row_of(result["t1"], algo="sr_full", task="hopper")["sources"] == \
+        ["archived:verdict-" + first["generated_at"][:10]]
+    for name in ("factorial", "supervision"):
+        assert [{k: v for k, v in m.items() if k not in ("where", "config_source", "sources")}
+                for m in result["t2"][name]["members"]] == \
+               [{k: v for k, v in m.items() if k not in ("where", "config_source", "sources")}
+                for m in first["t2"][name]["members"]]
+        assert effects(result["t2"][name]["rows"]) == effects(first["t2"][name]["rows"])
+    assert effects(result["t3"]["rows"]) == effects(first["t3"]["rows"])
+    assert effects(result["t4"]["rows"]) == effects(first["t4"]["rows"])
+    assert effects(result["contrasts"]) == effects(first["contrasts"])
+    assert result["t4"]["decodability"] == \
+        [dict(row, archived_seeds=row["seeds"]) for row in first["t4"]["decodability"]]
+    assert result["t4"]["between_cell_variance"] == first["t4"]["between_cell_variance"]
+    assert result["gate"] == first["gate"]
+    for new, old in zip(result["t6"], first["t6"]):
+        assert new["n_seeds"] == old["n_seeds"] and new["archived_seeds"] == old["seeds"]
+        assert new["cells"] == old["cells"]
+    compute = {(row["algo"], row["task"]): row for row in result["t5"]}
+    full = row_of(first["t5"], algo="sr_full", task="hopper")
+    assert compute["sr_full", "hopper"]["train_wall_s"] == full["train_wall_s"]
+    assert compute["sr_full", "hopper"]["archived_seeds"] == [0, 1, 2, 3, 4]
+    assert compute["sr_full", "hopper"]["devices"] == full["devices"]
+    assert compute["sr_full", "hopper"]["parameters"] == full["parameters"]
+    assert result["archived"]["rows_checked"] > 100
+    # the provenance is visible, and what the archive holds is no gap
+    member = row_of(result["t2"]["factorial"]["members"], algo="sr_full", task="hopper")
+    assert member["where"] == "0,1,2,3,4←verdict-" + first["generated_at"][:10]
+    assert not [gap for gap in result["gaps"] if gap["kind"] in ("formal", "archived", "supplementary")
+                and gap["algo"] in ("sr_full", "rma")]
+    # what the archive lacked is still a gap: no seed of rma_fixed beyond the first three
+    assert {gap["seed"] for gap in result["gaps"] if gap["kind"] == "formal" and gap["algo"] == "rma_fixed"
+            and gap["task"] == "hopper"} == {3, 4}
+    text = R.render(result)
+    assert "Archived verdict" in text and "5 archived" in text and "5 seed(s) archived" in text
+    # the original RMA files are gone as well: their five seeds come from the archive too
+    assert row_of(result["t1"], algo="rma", task="walker2d")["metrics"]["full"]["n"] == 5
+
+
+def test_a_seed_of_the_archive_and_a_seed_of_this_container_form_one_arm(world, tmp_path):
+    reference_world = clone(world, tmp_path / "reference")
+    external_receipts(reference_world, "sr_full_nodyn", sr.ABLATION_PROTOCOL, (0, 1), 30.0)
+    external_receipts(reference_world, "sr_full_nodyn", sr.ABLATION_V2_PROTOCOL, (3,), 30.0)
+    before = clone(world, tmp_path / "before")
+    external_receipts(before, "sr_full_nodyn", sr.ABLATION_PROTOCOL, (0, 1), 30.0)
+    archived = verdict_of(R.build(roots_of(before), GRID), tmp_path / "archived" / "attribution_verdict.json")
+    after = clone(world, tmp_path / "after")
+    for name in LOST:
+        shutil.rmtree(after / name)
+    # the seeds 3 of this container bring their own analysis root: external grids and decodability.
+    # The decodability of seeds 0 and 1 survives with the analysis root of this container, so the
+    # archived average of the same seeds is not added to it.
+    (after / "analysis" / "analysis_manifest.jsonl").write_text("")
+    external_receipts(after, "sr_full_nodyn", sr.ABLATION_V2_PROTOCOL, (3,), 30.0)
+    seed3 = decode_row("sr_full_nodyn", "hopper", 3)
+    decode = reference_world / "analysis" / "z_decode_manifest.jsonl"
+    decode.write_text(decode.read_text() + json.dumps(seed3) + "\n")
+    reference = R.build(roots_of(reference_world), GRID)
+    # the decodability of the other seeds was lost with the analysis root of the first container
+    (after / "analysis" / "z_decode_manifest.jsonl").write_text(json.dumps(seed3) + "\n")
+    result = R.build(roots_of(after), GRID, archived=archived)
+    member = row_of(result["t2"]["supervision"]["members"], algo="sr_full_nodyn", task="hopper")
+    assert member["seeds"] == [0, 1, 3] and member["n"] == 3
+    assert member["where"] == "3←root; 0,1←verdict-" + json.loads(archived.read_text())["generated_at"][:10]
+    for task in R.TASKS:
+        new = row_of(result["t6"], algo="sr_full_nodyn", task=task, family="ext_gain")
+        old = row_of(reference["t6"], algo="sr_full_nodyn", task=task, family="ext_gain")
+        assert new["seeds"] == [0, 1, 3] and new["n_seeds"] == 3
+        for merged, expected in zip(new["cells"], old["cells"]):
+            assert merged["n_seeds"] == 3 and merged["mean"] == pytest.approx(expected["mean"])
+    merged = row_of(result["t4"]["decodability"], algo="sr_full_nodyn", task="hopper")
+    old = row_of(reference["t4"]["decodability"], algo="sr_full_nodyn", task="hopper")
+    assert merged["seeds"] == [0, 1, 3] and merged["n_seeds"] == 3
+    assert merged["between_variance_fraction"] == pytest.approx(old["between_variance_fraction"])
+    assert merged["ridge_r2"] == pytest.approx(old["ridge_r2"])
+    kept = row_of(result["t4"]["decodability"], algo="sr_full", task="walker2d")
+    assert kept["seeds"] == [0, 1, 2, 3, 4] and kept["archived_seeds"] == [0, 1, 2, 3, 4]
+    # a seed of the archive beside a seed of this container: Welch over the three
+    row = row_of(result["t2"]["supervision"]["rows"], algo="sr_full_nodyn", task="hopper")
+    assert row["left_seeds"] == [0, 1, 3] and row["left_n"] == 3
+    assert row["left_mean"] == pytest.approx(row_of(reference["t2"]["supervision"]["rows"], algo="sr_full_nodyn",
+                                                    task="hopper")["left_mean"])
+
+
+def test_an_archived_verdict_that_is_not_reproduced_is_refused(world, tmp_path, monkeypatch):
+    before = clone(world, tmp_path / "before")
+    first = R.build(roots_of(before), GRID)
+    after = clone(world, tmp_path / "after")
+    for name in LOST:
+        shutil.rmtree(after / name)
+    shutil.rmtree(after / "analysis")
+    (after / "analysis").mkdir()
+    roots = roots_of(after)
+    assert R.build(roots, GRID, archived=verdict_of(first, tmp_path / "fine.json"))
+    # a statistic that no longer comes out as in the archive: the report refuses to mix them
+    real = R.seed_interval
+
+    def moved(values):
+        row = real(values)
+        return dict(row, mean=None if row["mean"] is None else row["mean"] + 1.0)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(R, "seed_interval", moved)
+        with pytest.raises(ValueError, match=r"T1 rma hopper full .*: 599\.5 here, 598\.5 in the archived verdict"):
+            R.build(roots, GRID, archived=verdict_of(first, tmp_path / "moved.json"))
+    # one per-seed value changed in a single table: the archive disagrees with itself
+    moved = json.loads(json.dumps(first))
+    row_of(moved["t1"], algo="sr_full", task="hopper")["metrics"]["full"]["values"][0] += 1.0
+    with pytest.raises(ValueError, match="disagrees with itself"):
+        R.build(roots, GRID, archived=verdict_of(moved, tmp_path / "selfish.json"))
+    with pytest.raises(ValueError, match="not an attribution verdict"):
+        R.build(roots, GRID, archived=verdict_of(dict(t1=[]), tmp_path / "other.json"))
+
+
+def test_an_evaluation_of_this_container_wins_over_the_archived_one(world, tmp_path):
+    live = clone(world, tmp_path / "live")
+    expected = R.build(roots_of(live), GRID)
+    first = R.build(roots_of(clone(world, tmp_path / "before")), GRID)
+    moved = json.loads(json.dumps(first))
+    next(row for row in moved["t6"] if row["algo"] == "sr_full")["cells"][0]["mean"] += 1.0
+    result = R.build(roots_of(live), GRID, archived=verdict_of(moved, tmp_path / "archived.json"))
+    assert result["archived"]["rows_checked"] == 0
+    for table in ("t1", "t2", "t3", "t4", "t5", "t6", "t7", "contrasts", "gate"):
+        assert result[table] == expected[table]
+    assert "archived:verdict-" not in json.dumps(result["t1"] + result["t2"]["factorial"]["members"])
+    assert "no evaluation is read from the archived verdict" in result["anomalies"][-1]["text"]
+    assert "## T6" in R.render(result) and "[archived]" not in R.render(result)
+
+
+def test_the_cli_reads_the_committed_verdict_unless_it_is_switched_off(world, tmp_path, monkeypatch):
+    roots = roots_of(world)
+    plain = tmp_path / "plain"
+    roots["out"] = plain
+    assert R.main(argv_of(roots), grid=GRID) == 0
+    # on a world that holds every evaluation, the archived verdict adds nothing but its note
+    first = R.build(roots_of(clone(world, tmp_path / "before")), GRID)
+    archived = tmp_path / "archived" / "attribution_verdict.json"
+    verdict_of(first, archived)
+    roots["out"] = tmp_path / "report"
+    assert R.main(argv_of(roots, ["--archived-verdict", str(archived)]), grid=GRID) == 0
+    verdict = json.loads((tmp_path / "report" / "attribution_verdict.json").read_text())
+    assert verdict["archived"]["generated_at"] == first["generated_at"] and verdict["archived"]["rows_checked"] == 0
+    before = json.loads((plain / "attribution_verdict.json").read_text())
+    for table in ("t1", "t2", "t3", "t4", "t5", "t6", "t7", "contrasts", "gate"):
+        assert verdict[table] == before[table]
+    assert "archived_verdict" not in verdict["sources"]
+    # without a switch the committed verdict is read
+    committed = tmp_path / "repo"
+    (committed / "attribution_reports" / "report").mkdir(parents=True)
+    (committed / "configs").symlink_to(R.ROOT / "configs")
+    shutil.copy(archived, committed / "attribution_reports" / "report" / "attribution_verdict.json")
+    monkeypatch.setattr(R, "ROOT", committed)
+    assert R.main(argv_of(roots, ["--archived-verdict", str(tmp_path / "nowhere.json")]), grid=GRID) == 2
+    roots["out"] = tmp_path / "default"
+    argv = [item for key, value in roots.items() for item in ("--" + key.replace("_", "-"), str(value))]
+    assert R.main(argv, grid=GRID) == 0
+    verdict = json.loads((tmp_path / "default" / "attribution_verdict.json").read_text())
+    assert verdict["archived"]["path"].startswith(str(committed)) and verdict["archived"]["rows_checked"] == 0
