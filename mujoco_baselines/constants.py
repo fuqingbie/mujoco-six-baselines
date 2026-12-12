@@ -29,6 +29,7 @@ ALGOS = ("rarl_ppo", "dr_ppo", "rma", "qarl", "mbpo", "rmbpo")
 BUDGET_SHARED = 3_000_000
 TRAIN_SEEDS = (0, 1, 2, 3, 4)
 EVAL_RESET_SEEDS = tuple(range(20000, 20030))  # 30 episodes per condition
+DEV_RESET_SEEDS = tuple(range(30000, 30010))
 
 # phase-B shared training distribution (task §4.1)
 MASS_MULT_RANGE = (0.90, 1.10)

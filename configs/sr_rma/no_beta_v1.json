@@ -1,0 +1,34 @@
+{
+  "protocol": "sr_no_beta",
+  "fixed_beta": 1.0,
+  "train_beta_min": 0.25,
+  "train_seeds": [0, 1, 2, 3, 4],
+  "evaluation_modes": {
+    "sr_full_nobeta": "beta1"
+  },
+  "selected": {
+    "sr_full_nobeta": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.0,
+      "lambda_probe": 0.1,
+      "p_beta_one": 0.25,
+      "risk": "none"
+    }
+  },
+  "baseline": {
+    "protocol": "sr_fixed_final",
+    "tag": "sr-rma-fixed-final-v1",
+    "recipe": "configs/sr_rma/fixed_final_v1.json",
+    "commit": "c7acfe454b2bd2ac66e47378769bb9a705685ad1",
+    "sr_full_config_hash": "9a7f0af0165ce1c9d07eedb8895f25762defbfee6333ac6b4246dd66fc6e8756"
+  },
+  "selection_provenance": {
+    "budget": 3000000,
+    "changes": {
+      "risk": "Use beta=1 at each training and evaluation step. The actor objective uses the mean of the critic quantiles.",
+      "gate_train_probability": "Disable the prediction-error beta gate during training."
+    },
+    "inactive_fields": "beta_min=0.25 and p_beta_one=0.25 are inherited from frozen Full R1 and are inactive with risk=none.",
+    "rng": "The no-beta trainer skips episode beta draws. The independent physics sampler and action-gain distribution are preserved. The action-gain draws and trajectories need not match Full at the same seed."
+  }
+}

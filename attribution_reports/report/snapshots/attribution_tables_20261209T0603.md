@@ -1,0 +1,878 @@
+# Attribution study: frozen Full against its one-change arms
+
+Generated 2026-12-08T22:03:14+00:00 by `mujoco_baselines.report_sr_attribution`.
+
+- root: `/root/sr-attribution/results`
+- full_root: `/root/mjbexp-sr-rma-fixed-results`
+- ablation_root: `/root/mjbexp-sr-rma-ablation-results`
+- rma_plus_root: `/root/rma-plus-h20/results`
+- no_beta_root: `/root/sr-rma-no-beta-h20/results`
+- rma_episodes_root: `/root/sr-rma-fast-handoff/original-rma-episodes`
+- analysis_root: `/root/sr-attribution/analysis`
+- out: `/root/sr-attribution/report`
+
+Recipe: `/root/sr-attribution/code/configs/sr_rma/attribution_v1.json`; its contrasts C1, C2, C3, C4, C5, C6, C7, C8, C9 and the G-P0 gate rule are read from it.
+
+* `full` is the mean over grid cells of the per-cell mean return, one value per training seed; `ood` restricts the cells to those outside the training range, `nominal` is the nominal condition, `worst10` the worst tenth of the cells, `termination_rate` the fraction of terminated episodes.
+* Two independently trained arms: Welch test with a 95% t interval (pairing them by seed number is descriptive only). Two evaluation rules of the same checkpoint: paired t test over the training seeds, with the per-seed differences.
+* From three seeds on, a mean carries the 95% t interval mean ± t·SE over the seeds and the cell reads `mean (n) [low, high]`; below three seeds it reads `mean (n) n<3`. Below five seeds no bootstrap or percentile interval is printed and the per-seed values are shown.
+* Holm's adjustment runs inside each table over every (task × contrast) pair with a test.
+* `—` marks absent data; every absence is listed under Gaps and in `attribution_verdict.json`.
+
+## T1 Main table — `full` and the secondary metrics, one row per arm and task
+
+Each arm under its own evaluation rule. Cells: mean over training seeds (n) [95% t interval].
+
+| arm | task | seeds | full | ood | nominal | worst10 | termination_rate |
+|---|---|---|---|---|---|---|---|
+| original RMA | hopper | 0, 1, 2, 3, 4 | 1,392.4 (n=5) [1,206.9, 1,577.9] | 1,294.0 (n=5) [1,160.2, 1,427.9] | 2,782.7 (n=5) [1,934.8, 3,630.6] | 376.8 (n=5) [257.5, 496.0] | 84.2% (n=5) [76.7%, 91.7%] |
+| original RMA | halfcheetah | 0, 1, 2, 3, 4 | 7,334.0 (n=5) [5,882.7, 8,785.2] | 7,283.2 (n=5) [5,818.4, 8,748.0] | 10,974.7 (n=5) [9,262.0, 12,687.4] | 3,105.6 (n=5) [1,617.6, 4,593.5] | 0.0% (n=5) [0.0%, 0.0%] |
+| original RMA | walker2d | 0, 1, 2, 3, 4 | 3,112.8 (n=5) [1,896.1, 4,329.5] | 3,086.8 (n=5) [1,851.7, 4,322.0] | 5,135.6 (n=5) [4,283.1, 5,988.0] | 865.0 (n=5) [-710.8, 2,440.7] | 49.3% (n=5) [21.6%, 76.9%] |
+| rma_fixed | hopper | 0, 1, 2 | 1,176.1 (n=3) [1,110.4, 1,241.8] | 1,041.3 (n=3) [967.6, 1,115.1] | 2,945.6 (n=3) [584.5, 5,306.6] | 309.2 (n=3) [-60.7, 679.0] | 93.7% (n=3) [89.2%, 98.2%] |
+| rma_fixed | halfcheetah | 0, 1, 2 | 8,976.5 (n=3) [7,447.7, 10,505.2] | 8,906.1 (n=3) [7,383.1, 10,429.1] | 14,369.4 (n=3) [12,062.3, 16,676.4] | 2,470.0 (n=3) [475.5, 4,464.4] | 0.0% (n=3) [0.0%, 0.0%] |
+| rma_fixed | walker2d | 0, 1, 2 | 3,329.6 (n=3) [1,043.7, 5,615.5] | 3,285.3 (n=3) [968.9, 5,601.7] | 6,148.0 (n=3) [5,004.4, 7,291.6] | 287.6 (n=3) [-756.1, 1,331.2] | 51.6% (n=3) [5.4%, 97.8%] |
+| rma_fixed_pert | hopper | 0, 1, 2 | 1,716.4 (n=3) [1,136.7, 2,296.1] | 1,597.4 (n=3) [1,140.5, 2,054.3] | 2,894.2 (n=3) [852.5, 4,936.0] | 409.7 (n=3) [196.1, 623.4] | 85.0% (n=3) [66.5%, 103.5%] |
+| rma_fixed_pert | halfcheetah | 0, 1, 2 | 9,210.1 (n=3) [8,078.1, 10,342.0] | 9,161.5 (n=3) [8,022.7, 10,300.3] | 12,892.1 (n=3) [12,058.7, 13,725.4] | 3,741.0 (n=3) [2,575.3, 4,906.8] | 0.0% (n=3) [0.0%, 0.0%] |
+| rma_fixed_pert | walker2d | 0, 1, 2 | 4,998.2 (n=3) [3,191.7, 6,804.6] | 4,976.9 (n=3) [3,147.5, 6,806.3] | 6,348.9 (n=3) [5,423.3, 7,274.6] | 1,776.9 (n=3) [-1,965.9, 5,519.7] | 19.9% (n=3) [-12.1%, 52.0%] |
+| attr_plain | hopper | — | — | — | — | — | — |
+| attr_plain | halfcheetah | — | — | — | — | — | — |
+| attr_plain | walker2d | — | — | — | — | — | — |
+| attr_plain_pert | hopper | 0, 1, 2, 3, 4 | 2,334.9 (n=5) [1,790.3, 2,879.5] | 2,216.2 (n=5) [1,654.9, 2,777.4] | 3,705.6 (n=5) [3,652.7, 3,758.4] | 464.8 (n=5) [384.9, 544.7] | 59.9% (n=5) [28.3%, 91.5%] |
+| attr_plain_pert | halfcheetah | 0, 1, 2, 3, 4 | 9,329.9 (n=5) [8,503.2, 10,156.5] | 9,244.6 (n=5) [8,414.6, 10,074.6] | 15,869.8 (n=5) [15,110.0, 16,629.5] | 1,577.2 (n=5) [389.8, 2,764.6] | 0.0% (n=5) [0.0%, 0.0%] |
+| attr_plain_pert | walker2d | 0, 1, 2, 3, 4 | 4,020.6 (n=5) [3,732.5, 4,308.7] | 3,998.1 (n=5) [3,713.3, 4,282.9] | 5,470.9 (n=5) [4,883.5, 6,058.3] | 811.6 (n=5) [177.5, 1,445.7] | 22.0% (n=5) [16.2%, 27.9%] |
+| attr_nopert | hopper | — | — | — | — | — | — |
+| attr_nopert | halfcheetah | — | — | — | — | — | — |
+| attr_nopert | walker2d | — | — | — | — | — | — |
+| Full | hopper | 0, 1, 2, 3, 4 | 2,415.0 (n=5) [2,067.5, 2,762.5] | 2,266.7 (n=5) [1,890.2, 2,643.1] | 3,967.1 (n=5) [3,765.6, 4,168.6] | 375.1 (n=5) [217.8, 532.4] | 63.2% (n=5) [34.8%, 91.6%] |
+| Full | halfcheetah | 0, 1, 2, 3, 4 | 9,748.7 (n=5) [8,534.5, 10,962.9] | 9,684.7 (n=5) [8,466.2, 10,903.1] | 14,603.5 (n=5) [13,393.2, 15,813.8] | 2,344.6 (n=5) [1,067.9, 3,621.3] | 0.0% (n=5) [0.0%, 0.0%] |
+| Full | walker2d | 0, 1, 2, 3, 4 | 5,999.8 (n=5) [5,357.2, 6,642.3] | 5,985.3 (n=5) [5,338.9, 6,631.7] | 6,906.8 (n=5) [6,483.1, 7,330.5] | 3,633.8 (n=5) [2,124.9, 5,142.6] | 9.4% (n=5) [1.0%, 17.8%] |
+| no-beta | hopper | 0, 1, 2 | 2,096.6 (n=3) [1,619.1, 2,574.2] | 2,020.1 (n=3) [1,670.4, 2,369.8] | 2,303.6 (n=3) [1,268.3, 3,338.9] | 500.6 (n=3) [200.1, 801.1] | 78.6% (n=3) [55.9%, 101.3%] |
+| no-beta | halfcheetah | 0, 1, 2, 3, 4 | 9,351.7 (n=5) [8,586.8, 10,116.7] | 9,283.8 (n=5) [8,522.1, 10,045.4] | 14,521.1 (n=5) [13,020.4, 16,021.9] | 2,357.7 (n=5) [1,599.6, 3,115.9] | 0.0% (n=5) [0.0%, 0.0%] |
+| no-beta | walker2d | — | — | — | — | — | — |
+| nodyn | hopper | 0, 1, 2 | 2,638.9 (n=3) [2,217.8, 3,059.9] | 2,526.9 (n=3) [2,058.6, 2,995.2] | 3,653.6 (n=3) [3,593.7, 3,713.5] | 509.5 (n=3) [435.6, 583.4] | 36.9% (n=3) [-2.0%, 75.8%] |
+| nodyn | halfcheetah | 0, 1, 2 | 10,307.1 (n=3) [7,999.2, 12,615.1] | 10,250.2 (n=3) [7,943.3, 12,557.0] | 14,678.8 (n=3) [12,173.7, 17,184.0] | 3,272.6 (n=3) [657.8, 5,887.3] | 0.0% (n=3) [0.0%, 0.0%] |
+| nodyn | walker2d | 0, 1, 2 | 5,336.6 (n=3) [2,638.6, 8,034.6] | 5,324.6 (n=3) [2,608.3, 8,040.9] | 6,082.3 (n=3) [4,441.9, 7,722.8] | 3,649.1 (n=3) [-3,692.2, 10,990.4] | 8.6% (n=3) [-27.2%, 44.4%] |
+| noprobe | hopper | 0, 1, 2 | 2,415.5 (n=3) [1,519.8, 3,311.1] | 2,261.7 (n=3) [1,259.0, 3,264.4] | 3,802.0 (n=3) [3,698.8, 3,905.1] | 471.6 (n=3) [151.4, 791.7] | 54.9% (n=3) [2.4%, 107.4%] |
+| noprobe | halfcheetah | 0, 1, 2 | 9,557.6 (n=3) [6,882.3, 12,232.8] | 9,496.1 (n=3) [6,792.8, 12,199.4] | 14,210.4 (n=3) [10,626.3, 17,794.5] | 3,801.4 (n=3) [110.7, 7,492.1] | 0.0% (n=3) [0.0%, 0.0%] |
+| noprobe | walker2d | 0, 1, 2 | 4,769.1 (n=3) [2,783.0, 6,755.2] | 4,746.7 (n=3) [2,769.4, 6,723.9] | 6,131.5 (n=3) [3,620.0, 8,643.0] | 987.4 (n=3) [-578.9, 2,553.8] | 19.4% (n=3) [14.8%, 24.1%] |
+| RMA+ | hopper | 1 | 2,102.2 (n=1) n<3 | 1,945.9 (n=1) n<3 | 3,817.5 (n=1) n<3 | 471.8 (n=1) n<3 | 72.6% (n=1) n<3 |
+| RMA+ | halfcheetah | 0, 1, 2 | 9,862.9 (n=3) [9,567.9, 10,158.0] | 9,798.1 (n=3) [9,510.9, 10,085.3] | 14,759.7 (n=3) [11,764.4, 17,755.0] | 2,938.3 (n=3) [-1,394.3, 7,270.9] | 0.0% (n=3) [0.0%, 0.0%] |
+| RMA+ | walker2d | — | — | — | — | — | — |
+
+
+## T2 Factorial (2×2×2) and encoder-supervision arms
+
+Position = (history representation z, action-gain perturbation D, beta), read from the trained configuration, or from the committed recipe when the arm has no job folder yet. Supervision = the encoder losses that train the encoder. `where` names the result root of every seed.
+
+### 2×2×2 cells
+
+| arm | position / supervision | task | full, mean over seeds | seeds | where |
+|---|---|---|---|---|---|
+| Full | (1, 1, 1) | hopper | 2,415.0 (n=5) | 0, 1, 2, 3, 4 | 0,1,2,3,4←full_root |
+| Full | (1, 1, 1) | halfcheetah | 9,748.7 (n=5) | 0, 1, 2, 3, 4 | 0,1,2,3,4←full_root |
+| Full | (1, 1, 1) | walker2d | 5,999.8 (n=5) | 0, 1, 2, 3, 4 | 0,1,2,3,4←full_root |
+| no-beta | (1, 1, 0) | hopper | 2,096.6 (n=3: 1,893.9 / 2,119.6 / 2,276.3) | 0, 1, 2 | 0,1,2←no_beta_root |
+| no-beta | (1, 1, 0) | halfcheetah | 9,351.7 (n=5) | 0, 1, 2, 3, 4 | 0,1,2,3,4←no_beta_root |
+| no-beta | (1, 1, 0) | walker2d | — | — | — |
+| attr_nopert | (1, 0, 1); recipe: z / - / beta | hopper | — | — | — |
+| attr_nopert | (1, 0, 1); recipe: z / - / beta | halfcheetah | — | — | — |
+| attr_nopert | (1, 0, 1); recipe: z / - / beta | walker2d | — | — | — |
+| attr_nopert_nobeta | (1, 0, 0); recipe: z / - / - | hopper | — | — | — |
+| attr_nopert_nobeta | (1, 0, 0); recipe: z / - / - | halfcheetah | — | — | — |
+| attr_nopert_nobeta | (1, 0, 0); recipe: z / - / - | walker2d | — | — | — |
+| attr_nohist | (0, 1, 1); recipe: - / D / beta | hopper | — | — | — |
+| attr_nohist | (0, 1, 1); recipe: - / D / beta | halfcheetah | — | — | — |
+| attr_nohist | (0, 1, 1); recipe: - / D / beta | walker2d | — | — | — |
+| attr_plain_pert | (0, 1, 0); recipe: - / D / - | hopper | 2,334.9 (n=5) | 0, 1, 2, 3, 4 | 0,1,2,3,4←root |
+| attr_plain_pert | (0, 1, 0); recipe: - / D / - | halfcheetah | 9,329.9 (n=5) | 0, 1, 2, 3, 4 | 0,1,2,3,4←root |
+| attr_plain_pert | (0, 1, 0); recipe: - / D / - | walker2d | 4,020.6 (n=5) | 0, 1, 2, 3, 4 | 0,1,2,3,4←root |
+| attr_plain_beta | (0, 0, 1); recipe: - / - / beta | hopper | — | — | — |
+| attr_plain_beta | (0, 0, 1); recipe: - / - / beta | halfcheetah | — | — | — |
+| attr_plain_beta | (0, 0, 1); recipe: - / - / beta | walker2d | — | — | — |
+| attr_plain | (0, 0, 0); recipe: - / - / - | hopper | — | — | — |
+| attr_plain | (0, 0, 0); recipe: - / - / - | halfcheetah | — | — | — |
+| attr_plain | (0, 0, 0); recipe: - / - / - | walker2d | — | — | — |
+
+
+Contrast against Full (Welch; difference = arm − Full; the per-seed values are printed below five seeds on either side).
+
+| contrast | task | left mean (n) | right mean (n) | difference | 95% t interval | t (df) | p | p Holm | per-seed values |
+|---|---|---|---|---|---|---|---|---|---|
+| no-beta − Full | hopper | 2,096.6 (n=3) | 2,415.0 (n=5) | -318.4 | [-732.9, 96.1] | -1.90 (5.7) | 0.1082 | 0.4327 | no-beta 1,893.9 / 2,119.6 / 2,276.3 · Full 2,387.8 / 2,808.8 / 2,563.8 / 2,121.3 / 2,193.4 |
+| no-beta − Full | halfcheetah | 9,351.7 (n=5) | 9,748.7 (n=5) | -397.0 | [-1,628.7, 834.8] | -0.77 (6.7) | 0.4685 | 1.0000 | — |
+| no-beta − Full | walker2d | — | 5,999.8 (n=5) | — | — | — | — | — | — |
+| attr_nopert − Full | hopper | — | 2,415.0 (n=5) | — | — | — | — | — | — |
+| attr_nopert − Full | halfcheetah | — | 9,748.7 (n=5) | — | — | — | — | — | — |
+| attr_nopert − Full | walker2d | — | 5,999.8 (n=5) | — | — | — | — | — | — |
+| attr_nopert_nobeta − Full | hopper | — | 2,415.0 (n=5) | — | — | — | — | — | — |
+| attr_nopert_nobeta − Full | halfcheetah | — | 9,748.7 (n=5) | — | — | — | — | — | — |
+| attr_nopert_nobeta − Full | walker2d | — | 5,999.8 (n=5) | — | — | — | — | — | — |
+| attr_nohist − Full | hopper | — | 2,415.0 (n=5) | — | — | — | — | — | — |
+| attr_nohist − Full | halfcheetah | — | 9,748.7 (n=5) | — | — | — | — | — | — |
+| attr_nohist − Full | walker2d | — | 5,999.8 (n=5) | — | — | — | — | — | — |
+| attr_plain_pert − Full | hopper | 2,334.9 (n=5) | 2,415.0 (n=5) | -80.1 | [-633.8, 473.5] | -0.34 (6.8) | 0.7410 | 1.0000 | — |
+| attr_plain_pert − Full | halfcheetah | 9,329.9 (n=5) | 9,748.7 (n=5) | -418.8 | [-1,668.0, 830.3] | -0.79 (7.1) | 0.4543 | 1.0000 | — |
+| attr_plain_pert − Full | walker2d | 4,020.6 (n=5) | 5,999.8 (n=5) | -1,979.2 | [-2,612.3, -1,346.0] | -7.80 (5.5) | 0.0003 | 0.0017 | — |
+| attr_plain_beta − Full | hopper | — | 2,415.0 (n=5) | — | — | — | — | — | — |
+| attr_plain_beta − Full | halfcheetah | — | 9,748.7 (n=5) | — | — | — | — | — | — |
+| attr_plain_beta − Full | walker2d | — | 5,999.8 (n=5) | — | — | — | — | — | — |
+| attr_plain − Full | hopper | — | 2,415.0 (n=5) | — | — | — | — | — | — |
+| attr_plain − Full | halfcheetah | — | 9,748.7 (n=5) | — | — | — | — | — | — |
+| attr_plain − Full | walker2d | — | 5,999.8 (n=5) | — | — | — | — | — | — |
+
+Holm over all 5 (task × contrast) pairs with a test in this table (the arms of this sub-table × 3 tasks); 1 rejected at 0.05 after adjustment.
+
+Other metrics of the same contrasts (difference [95% t interval]).
+
+| arm | contrast | task | ood | in_range | nominal | worst10 | termination_rate |
+|---|---|---|---|---|---|---|---|
+| no-beta | no-beta − Full | hopper | -246.6 [-635.4, 142.2] | -964.8 [-2,427.0, 497.5] | -1,663.5 [-2,598.0, -729.1] | +125.5 [-113.3, 364.3] | +15.4% [-13.3%, 44.0%] |
+| no-beta | no-beta − Full | halfcheetah | -400.9 [-1,635.4, 833.6] | -97.9 [-1,698.4, 1,502.7] | -82.4 [-1,696.3, 1,531.6] | +13.1 [-1,271.0, 1,297.3] | +0.0% (no test) |
+| no-beta | no-beta − Full | walker2d | — | — | — | — | — |
+| attr_nopert | attr_nopert − Full | hopper | — | — | — | — | — |
+| attr_nopert | attr_nopert − Full | halfcheetah | — | — | — | — | — |
+| attr_nopert | attr_nopert − Full | walker2d | — | — | — | — | — |
+| attr_nopert_nobeta | attr_nopert_nobeta − Full | hopper | — | — | — | — | — |
+| attr_nopert_nobeta | attr_nopert_nobeta − Full | halfcheetah | — | — | — | — | — |
+| attr_nopert_nobeta | attr_nopert_nobeta − Full | walker2d | — | — | — | — | — |
+| attr_nohist | attr_nohist − Full | hopper | — | — | — | — | — |
+| attr_nohist | attr_nohist − Full | halfcheetah | — | — | — | — | — |
+| attr_nohist | attr_nohist − Full | walker2d | — | — | — | — | — |
+| attr_plain_pert | attr_plain_pert − Full | hopper | -50.5 [-626.2, 525.2] | -347.2 [-856.8, 162.5] | -261.6 [-460.4, -62.8] | +89.7 [-66.2, 245.6] | -3.3% [-38.7%, 32.1%] |
+| attr_plain_pert | attr_plain_pert − Full | halfcheetah | -440.1 [-1,693.7, 813.6] | +1,194.0 [-48.3, 2,436.3] | +1,266.3 [39.2, 2,493.3] | -767.4 [-2,216.8, 682.1] | +0.0% (no test) |
+| attr_plain_pert | attr_plain_pert − Full | walker2d | -1,987.2 [-2,623.8, -1,350.6] | -1,474.6 [-2,093.6, -855.6] | -1,435.9 [-2,048.0, -823.8] | -2,822.2 [-4,306.6, -1,337.8] | +12.6% [3.9%, 21.3%] |
+| attr_plain_beta | attr_plain_beta − Full | hopper | — | — | — | — | — |
+| attr_plain_beta | attr_plain_beta − Full | halfcheetah | — | — | — | — | — |
+| attr_plain_beta | attr_plain_beta − Full | walker2d | — | — | — | — | — |
+| attr_plain | attr_plain − Full | hopper | — | — | — | — | — |
+| attr_plain | attr_plain − Full | halfcheetah | — | — | — | — | — |
+| attr_plain | attr_plain − Full | walker2d | — | — | — | — | — |
+
+### encoder supervision
+
+| arm | position / supervision | task | full, mean over seeds | seeds | where |
+|---|---|---|---|---|---|
+| Full | (1, 1, 1) | hopper | 2,415.0 (n=5) | 0, 1, 2, 3, 4 | 0,1,2,3,4←full_root |
+| Full | (1, 1, 1) | halfcheetah | 9,748.7 (n=5) | 0, 1, 2, 3, 4 | 0,1,2,3,4←full_root |
+| Full | (1, 1, 1) | walker2d | 5,999.8 (n=5) | 0, 1, 2, 3, 4 | 0,1,2,3,4←full_root |
+| nodyn | probe only (λ_dyn 1, λ_probe 0.1, λ_cons 0.1; privileged critic) | hopper | 2,638.9 (n=3: 2,702.0 / 2,767.7 / 2,446.8) | 0, 1, 2 | 0,1,2←ablation_root |
+| nodyn | probe only (λ_dyn 1, λ_probe 0.1, λ_cons 0.1; privileged critic) | halfcheetah | 10,307.1 (n=3: 9,282.0 / 10,545.8 / 11,093.6) | 0, 1, 2 | 0,1,2←ablation_root |
+| nodyn | probe only (λ_dyn 1, λ_probe 0.1, λ_cons 0.1; privileged critic) | walker2d | 5,336.6 (n=3: 6,179.1 / 5,719.8 / 4,110.8) | 0, 1, 2 | 0,1,2←ablation_root |
+| noprobe | prediction only (λ_dyn 1, λ_probe 0, λ_cons 0.1; privileged critic) | hopper | 2,415.5 (n=3: 2,071.0 / 2,790.2 / 2,385.2) | 0, 1, 2 | 0,1,2←ablation_root |
+| noprobe | prediction only (λ_dyn 1, λ_probe 0, λ_cons 0.1; privileged critic) | halfcheetah | 9,557.6 (n=3: 8,390.6 / 10,513.0 / 9,769.1) | 0, 1, 2 | 0,1,2←ablation_root |
+| noprobe | prediction only (λ_dyn 1, λ_probe 0, λ_cons 0.1; privileged critic) | walker2d | 4,769.1 (n=3: 3,933.3 / 4,847.5 / 5,526.5) | 0, 1, 2 | 0,1,2←ablation_root |
+| RMA+ | none (λ_dyn 1, λ_probe 0, λ_cons 0.1; privileged critic) | hopper | 2,102.2 (n=1: 2,102.2) | 1 | 1←rma_plus_root |
+| RMA+ | none (λ_dyn 1, λ_probe 0, λ_cons 0.1; privileged critic) | halfcheetah | 9,862.9 (n=3: 9,798.2 / 10,000.0 / 9,790.6) | 0, 1, 2 | 0,1,2←rma_plus_root |
+| RMA+ | none (λ_dyn 1, λ_probe 0, λ_cons 0.1; privileged critic) | walker2d | — | — | — |
+| attr_labelenc | probe only (λ_dyn 1, λ_probe 1, λ_cons 0; privileged critic); recipe: label-supervised encoder | hopper | — | — | — |
+| attr_labelenc | probe only (λ_dyn 1, λ_probe 1, λ_cons 0; privileged critic); recipe: label-supervised encoder | halfcheetah | — | — | — |
+| attr_labelenc | probe only (λ_dyn 1, λ_probe 1, λ_cons 0; privileged critic); recipe: label-supervised encoder | walker2d | — | — | — |
+| attr_nopriv | prediction + probe (λ_dyn 1, λ_probe 0.1, λ_cons 0.1; no privileged critic); recipe: no privileged critic | hopper | — | — | — |
+| attr_nopriv | prediction + probe (λ_dyn 1, λ_probe 0.1, λ_cons 0.1; no privileged critic); recipe: no privileged critic | halfcheetah | — | — | — |
+| attr_nopriv | prediction + probe (λ_dyn 1, λ_probe 0.1, λ_cons 0.1; no privileged critic); recipe: no privileged critic | walker2d | — | — | — |
+
+
+Contrast against Full (Welch; difference = arm − Full; the per-seed values are printed below five seeds on either side).
+
+| contrast | task | left mean (n) | right mean (n) | difference | 95% t interval | t (df) | p | p Holm | per-seed values |
+|---|---|---|---|---|---|---|---|---|---|
+| nodyn − Full | hopper | 2,638.9 (n=3) | 2,415.0 (n=5) | +223.8 | [-165.8, 613.5] | 1.41 (5.9) | 0.2090 | 1.0000 | nodyn 2,702.0 / 2,767.7 / 2,446.8 · Full 2,387.8 / 2,808.8 / 2,563.8 / 2,121.3 / 2,193.4 |
+| nodyn − Full | halfcheetah | 10,307.1 (n=3) | 9,748.7 (n=5) | +558.4 | [-1,276.3, 2,393.1] | 0.81 (4.5) | 0.4599 | 1.0000 | nodyn 9,282.0 / 10,545.8 / 11,093.6 · Full 9,105.4 / 9,866.3 / 11,265.7 / 9,803.1 / 8,703.1 |
+| nodyn − Full | walker2d | 5,336.6 (n=3) | 5,999.8 (n=5) | -663.2 | [-3,014.0, 1,687.6] | -0.99 (2.6) | 0.4055 | 1.0000 | nodyn 6,179.1 / 5,719.8 / 4,110.8 · Full 5,362.7 / 5,791.9 / 5,788.3 / 6,429.3 / 6,626.7 |
+| noprobe − Full | hopper | 2,415.5 (n=3) | 2,415.0 (n=5) | +0.4 | [-715.6, 716.5] | 0.00 (3.5) | 0.9986 | 1.0000 | noprobe 2,071.0 / 2,790.2 / 2,385.2 · Full 2,387.8 / 2,808.8 / 2,563.8 / 2,121.3 / 2,193.4 |
+| noprobe − Full | halfcheetah | 9,557.6 (n=3) | 9,748.7 (n=5) | -191.1 | [-2,305.6, 1,923.4] | -0.25 (4.0) | 0.8139 | 1.0000 | noprobe 8,390.6 / 10,513.0 / 9,769.1 · Full 9,105.4 / 9,866.3 / 11,265.7 / 9,803.1 / 8,703.1 |
+| noprobe − Full | walker2d | 4,769.1 (n=3) | 5,999.8 (n=5) | -1,230.7 | [-2,863.0, 401.7] | -2.38 (3.0) | 0.0963 | 0.6741 | noprobe 3,933.3 / 4,847.5 / 5,526.5 · Full 5,362.7 / 5,791.9 / 5,788.3 / 6,429.3 / 6,626.7 |
+| RMA+ − Full | hopper | 2,102.2 (n=1) | 2,415.0 (n=5) | -312.9 | — | — | — | — | RMA+ 2,102.2 · Full 2,387.8 / 2,808.8 / 2,563.8 / 2,121.3 / 2,193.4 |
+| RMA+ − Full | halfcheetah | 9,862.9 (n=3) | 9,748.7 (n=5) | +114.2 | [-1,092.7, 1,321.2] | 0.26 (4.2) | 0.8085 | 1.0000 | RMA+ 9,798.2 / 10,000.0 / 9,790.6 · Full 9,105.4 / 9,866.3 / 11,265.7 / 9,803.1 / 8,703.1 |
+| RMA+ − Full | walker2d | — | 5,999.8 (n=5) | — | — | — | — | — | — |
+| attr_labelenc − Full | hopper | — | 2,415.0 (n=5) | — | — | — | — | — | — |
+| attr_labelenc − Full | halfcheetah | — | 9,748.7 (n=5) | — | — | — | — | — | — |
+| attr_labelenc − Full | walker2d | — | 5,999.8 (n=5) | — | — | — | — | — | — |
+| attr_nopriv − Full | hopper | — | 2,415.0 (n=5) | — | — | — | — | — | — |
+| attr_nopriv − Full | halfcheetah | — | 9,748.7 (n=5) | — | — | — | — | — | — |
+| attr_nopriv − Full | walker2d | — | 5,999.8 (n=5) | — | — | — | — | — | — |
+
+- No test for RMA+ − Full on hopper: needs at least two seeds per side (left 1, right 5).
+Holm over all 7 (task × contrast) pairs with a test in this table (the arms of this sub-table × 3 tasks); 0 rejected at 0.05 after adjustment.
+
+Other metrics of the same contrasts (difference [95% t interval]).
+
+| arm | contrast | task | ood | in_range | nominal | worst10 | termination_rate |
+|---|---|---|---|---|---|---|---|
+| nodyn | nodyn − Full | hopper | +260.2 [-166.8, 687.3] | -103.7 [-466.9, 259.5] | -313.5 [-513.4, -113.6] | +134.4 [-20.8, 289.7] | -26.3% [-60.1%, 7.5%] |
+| nodyn | nodyn − Full | halfcheetah | +565.5 [-1,269.1, 2,400.1] | +21.0 [-1,877.6, 1,919.5] | +75.3 [-1,905.1, 2,055.8] | +928.0 [-1,139.8, 2,995.7] | +0.0% (no test) |
+| nodyn | nodyn − Full | walker2d | -660.7 [-3,027.9, 1,706.4] | -816.9 [-2,162.1, 528.4] | -824.5 [-2,231.8, 582.9] | +15.3 [-6,552.0, 6,582.7] | -0.8% [-32.1%, 30.4%] |
+| noprobe | noprobe − Full | hopper | -5.0 [-809.9, 799.9] | +49.1 [-314.3, 412.5] | -165.1 [-364.0, 33.8] | +96.5 [-156.8, 349.7] | -8.3% [-50.2%, 33.6%] |
+| noprobe | noprobe − Full | halfcheetah | -188.5 [-2,325.5, 1,948.5] | -388.0 [-3,250.2, 2,474.1] | -393.1 [-3,316.9, 2,530.7] | +1,456.8 [-1,542.0, 4,455.7] | +0.0% (no test) |
+| noprobe | noprobe − Full | walker2d | -1,238.7 [-2,860.7, 383.4] | -728.2 [-3,078.0, 1,621.5] | -775.3 [-3,090.5, 1,539.9] | -2,646.3 [-4,247.8, -1,044.8] | +10.0% [1.7%, 18.3%] |
+| RMA+ | RMA+ − Full | hopper | -320.8 (no test) | -241.7 (no test) | -149.7 (no test) | +96.7 (no test) | +9.3% (no test) |
+| RMA+ | RMA+ − Full | halfcheetah | +113.4 [-1,098.1, 1,324.9] | +175.0 [-2,294.5, 2,644.5] | +156.2 [-2,228.0, 2,540.5] | +593.7 [-3,029.6, 4,217.1] | +0.0% (no test) |
+| RMA+ | RMA+ − Full | walker2d | — | — | — | — | — |
+| attr_labelenc | attr_labelenc − Full | hopper | — | — | — | — | — |
+| attr_labelenc | attr_labelenc − Full | halfcheetah | — | — | — | — | — |
+| attr_labelenc | attr_labelenc − Full | walker2d | — | — | — | — | — |
+| attr_nopriv | attr_nopriv − Full | hopper | — | — | — | — | — |
+| attr_nopriv | attr_nopriv − Full | halfcheetah | — | — | — | — | — |
+| attr_nopriv | attr_nopriv − Full | walker2d | — | — | — | — | — |
+
+## T3 Deployment modes of one checkpoint
+
+Full under gated / beta1 / betamin: betamin is the archived primary rule, beta1 and gated are supplementary evaluations from the analysis manifest. Every other arm with more than one evaluation rule follows, RMA+ with its archived beta1 and betamin. Paired contrasts over the training seeds whose checkpoint both rules scored; difference = left − right.
+
+| arm | task | gated | beta1 | betamin |
+|---|---|---|---|---|
+| attr_plain_pert | hopper | — | 2,334.9 (n=5) | — |
+| attr_plain_pert | halfcheetah | — | 9,329.9 (n=5) | — |
+| attr_plain_pert | walker2d | — | 4,020.6 (n=5) | — |
+| Full | hopper | 2,355.4 (n=5) | 2,220.8 (n=5) | 2,415.0 (n=5) |
+| Full | halfcheetah | 9,606.1 (n=5) | 9,290.4 (n=5) | 9,748.7 (n=5) |
+| Full | walker2d | 5,901.4 (n=5) | 5,811.3 (n=5) | 5,999.8 (n=5) |
+| no-beta | hopper | — | 2,096.6 (n=3: 1,893.9 / 2,119.6 / 2,276.3) | — |
+| no-beta | halfcheetah | — | 9,351.7 (n=5) | — |
+| nodyn | hopper | — | 2,320.2 (n=3: 2,703.6 / 2,597.5 / 1,659.4) | 2,638.9 (n=3: 2,702.0 / 2,767.7 / 2,446.8) |
+| nodyn | halfcheetah | — | 10,034.6 (n=3: 9,053.1 / 10,274.4 / 10,776.3) | 10,307.1 (n=3: 9,282.0 / 10,545.8 / 11,093.6) |
+| nodyn | walker2d | — | 5,330.7 (n=3: 6,367.8 / 5,681.7 / 3,942.7) | 5,336.6 (n=3: 6,179.1 / 5,719.8 / 4,110.8) |
+| noprobe | hopper | — | 2,156.6 (n=3: 1,927.5 / 2,489.3 / 2,053.0) | 2,415.5 (n=3: 2,071.0 / 2,790.2 / 2,385.2) |
+| noprobe | halfcheetah | — | 9,316.9 (n=3: 8,189.9 / 10,300.3 / 9,460.6) | 9,557.6 (n=3: 8,390.6 / 10,513.0 / 9,769.1) |
+| noprobe | walker2d | — | 4,872.9 (n=3: 4,172.8 / 4,829.3 / 5,616.7) | 4,769.1 (n=3: 3,933.3 / 4,847.5 / 5,526.5) |
+| RMA+ | hopper | — | 2,102.2 (n=1: 2,102.2) | 2,163.0 (n=1: 2,163.0) |
+| RMA+ | halfcheetah | — | 9,862.9 (n=3: 9,798.2 / 10,000.0 / 9,790.6) | 9,964.5 (n=3: 9,800.1 / 10,128.5 / 9,965.0) |
+
+| arm | contrast | task | left mean (n) | right mean (n) | difference | 95% t interval | t (df) | p | p Holm | per-seed values |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full | betamin − beta1 | hopper | 2,415.0 (n=5) | 2,220.8 (n=5) | +194.2 | [34.2, 354.3] | 3.37 (4) | 0.0281 | 0.2806 | Δ +413.8 / +178.5 / +82.6 / +174.0 / +122.4 |
+| Full | gated − betamin | hopper | 2,355.4 (n=5) | 2,415.0 (n=5) | -59.6 | [-176.0, 56.8] | -1.42 (4) | 0.2282 | 0.9390 | Δ -190.1 / -124.6 / -22.2 / +14.7 / +24.1 |
+| Full | betamin − beta1 | halfcheetah | 9,748.7 (n=5) | 9,290.4 (n=5) | +458.3 | [109.7, 806.9] | 3.65 (4) | 0.0218 | 0.2394 | Δ +955.4 / +400.9 / +298.9 / +310.4 / +325.9 |
+| Full | gated − betamin | halfcheetah | 9,606.1 (n=5) | 9,748.7 (n=5) | -142.6 | [-330.8, 45.6] | -2.10 (4) | 0.1032 | 0.7224 | Δ -405.5 / -131.4 / -85.6 / -61.1 / -29.5 |
+| Full | betamin − beta1 | walker2d | 5,999.8 (n=5) | 5,811.3 (n=5) | +188.4 | [-28.6, 405.5] | 2.41 (4) | 0.0735 | 0.5878 | Δ +210.4 / +318.8 / +195.5 / -105.7 / +323.2 |
+| Full | gated − betamin | walker2d | 5,901.4 (n=5) | 5,999.8 (n=5) | -98.4 | [-243.6, 46.8] | -1.88 (4) | 0.1331 | 0.7987 | Δ +29.4 / -237.8 / -195.9 / -2.0 / -85.8 |
+| nodyn | betamin − beta1 | hopper | 2,638.9 (n=3) | 2,320.2 (n=3) | +318.7 | [-712.1, 1,349.5] | 1.33 (2) | 0.3148 | 0.9390 | Δ -1.6 / +170.2 / +787.5 |
+| nodyn | betamin − beta1 | halfcheetah | 10,307.1 (n=3) | 10,034.6 (n=3) | +272.5 | [162.6, 382.4] | 10.67 (2) | 0.0087 | 0.1127 | Δ +228.9 / +271.3 / +317.4 |
+| nodyn | betamin − beta1 | walker2d | 5,336.6 (n=3) | 5,330.7 (n=3) | +5.9 | [-442.7, 454.4] | 0.06 (2) | 0.9603 | 0.9603 | Δ -188.7 / +38.1 / +168.1 |
+| noprobe | betamin − beta1 | hopper | 2,415.5 (n=3) | 2,156.6 (n=3) | +258.9 | [7.6, 510.1] | 4.43 (2) | 0.0473 | 0.4257 | Δ +143.5 / +300.9 / +332.2 |
+| noprobe | betamin − beta1 | halfcheetah | 9,557.6 (n=3) | 9,316.9 (n=3) | +240.6 | [93.9, 387.4] | 7.05 (2) | 0.0195 | 0.2341 | Δ +200.7 / +212.7 / +308.5 |
+| noprobe | betamin − beta1 | walker2d | 4,769.1 (n=3) | 4,872.9 (n=3) | -103.8 | [-425.4, 217.8] | -1.39 (2) | 0.2993 | 0.9390 | Δ -239.5 / +18.3 / -90.2 |
+| RMA+ | betamin − beta1 | hopper | 2,163.0 (n=1) | 2,102.2 (n=1) | +60.8 | — | — | — | — | Δ +60.8 |
+| RMA+ | betamin − beta1 | halfcheetah | 9,964.5 (n=3) | 9,862.9 (n=3) | +101.6 | [-120.4, 323.6] | 1.97 (2) | 0.1878 | 0.9390 | Δ +1.9 / +128.5 / +174.4 |
+
+- No test for betamin − beta1 on hopper: needs at least two seeds per side (left 1, right 1).
+18 arm × task × rule pairs have no evaluation on one side and are not listed.
+Holm over all 13 (task × contrast) pairs with a test in this table (every arm × task × rule pair with a test); 0 rejected at 0.05 after adjustment.
+
+Other metrics of the same contrasts (difference [95% t interval]).
+
+| arm | contrast | task | ood | in_range | nominal | worst10 | termination_rate |
+|---|---|---|---|---|---|---|---|
+| Full | betamin − beta1 | hopper | +183.2 [41.0, 325.4] | +293.6 [-189.8, 777.1] | +277.6 [-363.2, 918.5] | -63.5 [-141.0, 14.0] | -12.8% [-19.0%, -6.6%] |
+| Full | gated − betamin | hopper | -40.0 [-144.5, 64.6] | -236.4 [-709.1, 236.3] | -310.9 [-997.4, 375.6] | +6.9 [-31.1, 45.0] | +9.0% [2.2%, 15.8%] |
+| Full | betamin − beta1 | halfcheetah | +464.3 [109.2, 819.5] | +0.1 [-281.1, 281.3] | -133.0 [-352.7, 86.7] | +324.7 [55.3, 594.0] | +0.0% (no test) |
+| Full | gated − betamin | halfcheetah | -144.6 [-337.7, 48.6] | +5.1 [-332.7, 342.8] | +102.3 [-163.9, 368.5] | -48.2 [-140.1, 43.7] | +0.0% (no test) |
+| Full | betamin − beta1 | walker2d | +189.2 [-26.5, 404.9] | +141.5 [-789.2, 1,072.2] | +392.7 [-1,262.5, 2,047.8] | +1,231.7 [-106.0, 2,569.3] | -7.9% [-14.1%, -1.7%] |
+| Full | gated − betamin | walker2d | -98.5 [-248.4, 51.4] | -91.7 [-878.6, 695.2] | -295.2 [-1,673.0, 1,082.7] | -398.4 [-1,109.7, 312.9] | +5.3% [0.3%, 10.4%] |
+| nodyn | betamin − beta1 | hopper | +331.4 [-682.0, 1,344.8] | +204.3 [-1,011.4, 1,420.0] | +158.5 [-819.2, 1,136.3] | +160.2 [-594.7, 915.1] | -23.2% [-57.1%, 10.8%] |
+| nodyn | betamin − beta1 | halfcheetah | +277.5 [167.0, 388.0] | -106.0 [-344.1, 132.1] | -52.5 [-230.2, 125.2] | +608.5 [-648.2, 1,865.2] | +0.0% (no test) |
+| nodyn | betamin − beta1 | walker2d | +9.1 [-444.7, 463.0] | -200.0 [-327.1, -72.8] | -215.9 [-266.3, -165.4] | +354.6 [-1,032.4, 1,741.7] | -4.2% [-16.4%, 8.1%] |
+| noprobe | betamin − beta1 | hopper | +221.1 [-7.8, 450.0] | +598.8 [128.9, 1,068.7] | +512.2 [-1,829.4, 2,853.7] | -6.5 [-62.2, 49.2] | -10.7% [-13.1%, -8.2%] |
+| noprobe | betamin − beta1 | halfcheetah | +243.8 [101.3, 386.4] | -2.3 [-586.8, 582.2] | +57.2 [-688.2, 802.7] | +282.2 [-189.7, 754.0] | +0.0% (no test) |
+| noprobe | betamin − beta1 | walker2d | -102.9 [-430.8, 225.1] | -163.5 [-263.4, -63.5] | -201.7 [-256.6, -146.7] | -235.9 [-828.7, 356.8] | -1.3% [-4.7%, 2.0%] |
+| RMA+ | betamin − beta1 | hopper | +67.5 (no test) | +0.5 (no test) | -356.2 (no test) | -63.7 (no test) | -22.8% (no test) |
+| RMA+ | betamin − beta1 | halfcheetah | +105.1 [-119.5, 329.7] | -166.4 [-353.9, 21.0] | -172.2 [-479.3, 134.9] | +208.0 [-821.8, 1,237.7] | +0.0% (no test) |
+
+Per-seed values of `full` under each rule.
+
+| arm | task | seed | gated | beta1 | betamin |
+|---|---|---|---|---|---|
+| attr_plain_pert | hopper | 0 | — | 2,378.5 | — |
+| attr_plain_pert | hopper | 1 | — | 2,474.4 | — |
+| attr_plain_pert | hopper | 2 | — | 2,814.9 | — |
+| attr_plain_pert | hopper | 3 | — | 1,617.4 | — |
+| attr_plain_pert | hopper | 4 | — | 2,389.2 | — |
+| attr_plain_pert | halfcheetah | 0 | — | 10,136.8 | — |
+| attr_plain_pert | halfcheetah | 1 | — | 9,603.7 | — |
+| attr_plain_pert | halfcheetah | 2 | — | 8,472.6 | — |
+| attr_plain_pert | halfcheetah | 3 | — | 9,596.9 | — |
+| attr_plain_pert | halfcheetah | 4 | — | 8,839.2 | — |
+| attr_plain_pert | walker2d | 0 | — | 3,987.1 | — |
+| attr_plain_pert | walker2d | 1 | — | 3,963.9 | — |
+| attr_plain_pert | walker2d | 2 | — | 4,323.2 | — |
+| attr_plain_pert | walker2d | 3 | — | 4,134.4 | — |
+| attr_plain_pert | walker2d | 4 | — | 3,694.3 | — |
+| Full | hopper | 0 | 2,197.7 | 1,974.1 | 2,387.8 |
+| Full | hopper | 1 | 2,684.3 | 2,630.3 | 2,808.8 |
+| Full | hopper | 2 | 2,541.6 | 2,481.2 | 2,563.8 |
+| Full | hopper | 3 | 2,136.0 | 1,947.4 | 2,121.3 |
+| Full | hopper | 4 | 2,217.5 | 2,071.0 | 2,193.4 |
+| Full | halfcheetah | 0 | 8,699.9 | 8,149.9 | 9,105.4 |
+| Full | halfcheetah | 1 | 9,735.0 | 9,465.4 | 9,866.3 |
+| Full | halfcheetah | 2 | 11,180.0 | 10,966.7 | 11,265.7 |
+| Full | halfcheetah | 3 | 9,742.0 | 9,492.7 | 9,803.1 |
+| Full | halfcheetah | 4 | 8,673.5 | 8,377.1 | 8,703.1 |
+| Full | walker2d | 0 | 5,392.1 | 5,152.3 | 5,362.7 |
+| Full | walker2d | 1 | 5,554.1 | 5,473.1 | 5,791.9 |
+| Full | walker2d | 2 | 5,592.4 | 5,592.8 | 5,788.3 |
+| Full | walker2d | 3 | 6,427.3 | 6,534.9 | 6,429.3 |
+| Full | walker2d | 4 | 6,540.9 | 6,303.5 | 6,626.7 |
+| no-beta | hopper | 0 | — | 1,893.9 | — |
+| no-beta | hopper | 1 | — | 2,119.6 | — |
+| no-beta | hopper | 2 | — | 2,276.3 | — |
+| no-beta | halfcheetah | 0 | — | 8,948.5 | — |
+| no-beta | halfcheetah | 1 | — | 9,211.6 | — |
+| no-beta | halfcheetah | 2 | — | 10,374.4 | — |
+| no-beta | halfcheetah | 3 | — | 9,408.1 | — |
+| no-beta | halfcheetah | 4 | — | 8,816.0 | — |
+| nodyn | hopper | 0 | — | 2,703.6 | 2,702.0 |
+| nodyn | hopper | 1 | — | 2,597.5 | 2,767.7 |
+| nodyn | hopper | 2 | — | 1,659.4 | 2,446.8 |
+| nodyn | halfcheetah | 0 | — | 9,053.1 | 9,282.0 |
+| nodyn | halfcheetah | 1 | — | 10,274.4 | 10,545.8 |
+| nodyn | halfcheetah | 2 | — | 10,776.3 | 11,093.6 |
+| nodyn | walker2d | 0 | — | 6,367.8 | 6,179.1 |
+| nodyn | walker2d | 1 | — | 5,681.7 | 5,719.8 |
+| nodyn | walker2d | 2 | — | 3,942.7 | 4,110.8 |
+| noprobe | hopper | 0 | — | 1,927.5 | 2,071.0 |
+| noprobe | hopper | 1 | — | 2,489.3 | 2,790.2 |
+| noprobe | hopper | 2 | — | 2,053.0 | 2,385.2 |
+| noprobe | halfcheetah | 0 | — | 8,189.9 | 8,390.6 |
+| noprobe | halfcheetah | 1 | — | 10,300.3 | 10,513.0 |
+| noprobe | halfcheetah | 2 | — | 9,460.6 | 9,769.1 |
+| noprobe | walker2d | 0 | — | 4,172.8 | 3,933.3 |
+| noprobe | walker2d | 1 | — | 4,829.3 | 4,847.5 |
+| noprobe | walker2d | 2 | — | 5,616.7 | 5,526.5 |
+| RMA+ | hopper | 1 | — | 2,102.2 | 2,163.0 |
+| RMA+ | halfcheetah | 0 | — | 9,798.2 | 9,800.1 |
+| RMA+ | halfcheetah | 1 | — | 10,000.0 | 10,128.5 |
+| RMA+ | halfcheetah | 2 | — | 9,790.6 | 9,965.0 |
+
+## T4 Mechanism: representation interventions and decodability
+
+`normal` is the archived evaluation under each receipt's `base_mode` (the arm's own rule) of the same checkpoint. Each intervention replaces z by a constant: `zfreeze` the mean z of the nominal condition, `zzero` zeros, `zcell` the cell's own mean z, `zshuffle` the mean z of the farthest grid cell. Paired contrasts over the training seeds; difference = intervention − normal.
+
+| arm | task | normal | zfreeze | zzero | zcell | zshuffle | z between-cell variance |
+|---|---|---|---|---|---|---|---|
+| Full [rule: betamin] | hopper | 2,415.0 (n=5) | 1,985.8 (n=5) | 59.3 (n=5) | 2,304.9 (n=5) | 1,366.3 (n=5) | 0.0113 (n=5) |
+| Full [rule: betamin] | halfcheetah | 9,748.7 (n=5) | 9,519.4 (n=5) | -405.0 (n=5) | 9,810.1 (n=5) | 9,212.6 (n=5) | 0.00926 (n=5) |
+| Full [rule: betamin] | walker2d | 5,999.8 (n=5) | 5,196.4 (n=5) | -10.4 (n=5) | 5,382.1 (n=5) | 5,225.0 (n=5) | 0.0195 (n=5) |
+| no-beta [rule: beta1] | hopper | 2,096.6 (n=3: 1,893.9 / 2,119.6 / 2,276.3) | 1,645.7 (n=3: 1,607.7 / 1,719.3 / 1,610.1) | 5.8 (n=3: -0.5 / 0.5 / 17.4) | 1,898.9 (n=3: 1,851.7 / 1,750.2 / 2,094.7) | 1,605.1 (n=3: 1,497.1 / 1,696.9 / 1,621.3) | 0.0107 (n=3) |
+| no-beta [rule: beta1] | halfcheetah | 9,351.7 (n=5) | 9,004.4 (n=5) | 14.5 (n=5) | 9,436.1 (n=5) | 8,673.3 (n=5) | 0.013 (n=5) |
+| nodyn [rule: betamin] | hopper | 2,638.9 (n=3: 2,702.0 / 2,767.7 / 2,446.8) | 2,403.1 (n=3: 2,464.5 / 2,622.3 / 2,122.6) | 1,413.0 (n=3: 2,611.0 / 1,032.4 / 595.6) | 2,680.6 (n=3: 2,737.6 / 2,724.9 / 2,579.4) | 2,151.9 (n=3: 2,379.0 / 2,130.1 / 1,946.5) | 0.00867 (n=3) |
+| nodyn [rule: betamin] | halfcheetah | 10,307.1 (n=3: 9,282.0 / 10,545.8 / 11,093.6) | 10,054.2 (n=3: 9,221.7 / 10,090.2 / 10,850.6) | 238.4 (n=3: 243.1 / -7.3 / 479.3) | 10,333.2 (n=3: 9,251.0 / 10,628.6 / 11,119.9) | 9,619.8 (n=3: 8,973.6 / 9,629.5 / 10,256.5) | 0.0103 (n=3) |
+| nodyn [rule: betamin] | walker2d | 5,336.6 (n=3: 6,179.1 / 5,719.8 / 4,110.8) | 5,298.6 (n=3: 6,173.2 / 5,644.1 / 4,078.4) | 66.4 (n=3: 137.4 / 35.8 / 26.0) | 5,317.3 (n=3: 6,199.9 / 5,682.7 / 4,069.3) | 5,279.4 (n=3: 6,173.7 / 5,685.0 / 3,979.6) | 0.00454 (n=3) |
+| noprobe [rule: betamin] | hopper | 2,415.5 (n=3: 2,071.0 / 2,790.2 / 2,385.2) | 2,225.2 (n=3: 1,887.3 / 2,710.5 / 2,077.9) | 97.8 (n=3: 3.8 / 2.5 / 287.2) | 2,307.2 (n=3: 1,915.5 / 2,720.7 / 2,285.4) | 2,261.8 (n=3: 1,962.7 / 2,622.9 / 2,199.9) | 0.000181 (n=3) |
+| noprobe [rule: betamin] | halfcheetah | 9,557.6 (n=3: 8,390.6 / 10,513.0 / 9,769.1) | 9,212.0 (n=3: 7,675.7 / 10,433.5 / 9,526.8) | -256.2 (n=3: -211.1 / -43.5 / -513.9) | 9,416.8 (n=3: 7,695.3 / 10,590.3 / 9,964.8) | 9,205.7 (n=3: 7,470.5 / 10,462.4 / 9,684.2) | 0.000354 (n=3) |
+| noprobe [rule: betamin] | walker2d | 4,769.1 (n=3: 3,933.3 / 4,847.5 / 5,526.5) | 4,493.7 (n=3: 3,755.3 / 4,393.0 / 5,332.9) | -8.1 (n=3: -15.1 / -5.3 / -3.8) | 4,577.3 (n=3: 3,934.2 / 4,490.6 / 5,306.9) | 4,644.7 (n=3: 3,782.8 / 4,826.1 / 5,325.3) | 0.000345 (n=3) |
+| RMA+ [rule: beta1] | hopper | 2,102.2 (n=1: 2,102.2) | 2,095.2 (n=1: 2,095.2) | 302.1 (n=1: 302.1) | 2,096.3 (n=1: 2,096.3) | 2,099.1 (n=1: 2,099.1) | 1.26e-11 (n=1) |
+| RMA+ [rule: beta1] | halfcheetah | 9,862.9 (n=3: 9,798.2 / 10,000.0 / 9,790.6) | 9,867.6 (n=3: 9,802.1 / 9,949.6 / 9,851.1) | 1,714.3 (n=3: 3,487.6 / 2,023.0 / -367.7) | 9,851.4 (n=3: 9,787.5 / 9,923.3 / 9,843.3) | 9,865.4 (n=3: 9,810.0 / 9,966.2 / 9,820.2) | 2.36e-15 (n=3) |
+
+
+| arm | contrast | task | left mean (n) | right mean (n) | difference | 95% t interval | t (df) | p | p Holm | per-seed values |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full | zfreeze − normal | hopper | 1,985.8 (n=5) | 2,415.0 (n=5) | -429.3 | [-614.8, -243.7] | -6.42 (4) | 0.0030 | 0.1209 | Δ -239.1 / -617.3 / -329.2 / -516.4 / -444.2 |
+| Full | zzero − normal | hopper | 59.3 (n=5) | 2,415.0 (n=5) | -2,355.7 | [-2,682.6, -2,028.8] | -20.01 (4) | <0.0001 | 0.0017 | Δ -2,384.8 / -2,661.2 / -2,554.4 / -2,116.7 / -2,061.7 |
+| Full | zcell − normal | hopper | 2,304.9 (n=5) | 2,415.0 (n=5) | -110.2 | [-418.9, 198.5] | -0.99 (4) | 0.3778 | 1.0000 | Δ -116.8 / +6.5 / +53.8 / -538.0 / +43.6 |
+| Full | zshuffle − normal | hopper | 1,366.3 (n=5) | 2,415.0 (n=5) | -1,048.7 | [-1,445.4, -652.0] | -7.34 (4) | 0.0018 | 0.0802 | Δ -700.4 / -1,248.8 / -1,497.5 / -912.2 / -884.5 |
+| Full | zfreeze − normal | halfcheetah | 9,519.4 (n=5) | 9,748.7 (n=5) | -229.3 | [-540.2, 81.6] | -2.05 (4) | 0.1100 | 1.0000 | Δ -0.5 / -277.1 / -615.1 / -12.0 / -241.7 |
+| Full | zzero − normal | halfcheetah | -405.0 (n=5) | 9,748.7 (n=5) | -10,153.7 | [-11,217.9, -9,089.6] | -26.49 (4) | <0.0001 | 0.0006 | Δ -9,974.5 / -9,946.4 / -11,453.5 / -10,312.1 / -9,082.1 |
+| Full | zcell − normal | halfcheetah | 9,810.1 (n=5) | 9,748.7 (n=5) | +61.4 | [-236.5, 359.2] | 0.57 (4) | 0.5978 | 1.0000 | Δ +457.9 / -125.9 / +72.4 / +33.4 / -130.9 |
+| Full | zshuffle − normal | halfcheetah | 9,212.6 (n=5) | 9,748.7 (n=5) | -536.1 | [-1,004.5, -67.7] | -3.18 (4) | 0.0336 | 0.9305 | Δ -730.7 / -353.7 / -1,071.6 / -437.7 / -87.1 |
+| Full | zfreeze − normal | walker2d | 5,196.4 (n=5) | 5,999.8 (n=5) | -803.4 | [-1,205.2, -401.6] | -5.55 (4) | 0.0052 | 0.1958 | Δ -432.6 / -939.8 / -1,125.8 / -481.0 / -1,037.8 |
+| Full | zzero − normal | walker2d | -10.4 (n=5) | 5,999.8 (n=5) | -6,010.2 | [-6,654.8, -5,365.6] | -25.89 (4) | <0.0001 | 0.0006 | Δ -5,368.2 / -5,802.3 / -5,802.8 / -6,436.9 / -6,640.7 |
+| Full | zcell − normal | walker2d | 5,382.1 (n=5) | 5,999.8 (n=5) | -617.7 | [-850.9, -384.4] | -7.35 (4) | 0.0018 | 0.0802 | Δ -448.9 / -641.7 / -927.9 / -502.2 / -567.6 |
+| Full | zshuffle − normal | walker2d | 5,225.0 (n=5) | 5,999.8 (n=5) | -774.8 | [-1,202.2, -347.3] | -5.03 (4) | 0.0073 | 0.2709 | Δ -519.6 / -660.7 / -870.9 / -493.3 / -1,329.3 |
+| no-beta | zfreeze − normal | hopper | 1,645.7 (n=3) | 2,096.6 (n=3) | -450.9 | [-935.4, 33.5] | -4.00 (2) | 0.0571 | 1.0000 | Δ -286.2 / -400.3 / -666.3 |
+| no-beta | zzero − normal | hopper | 5.8 (n=3) | 2,096.6 (n=3) | -2,090.8 | [-2,547.6, -1,634.0] | -19.69 (2) | 0.0026 | 0.1079 | Δ -1,894.4 / -2,119.0 / -2,258.9 |
+| no-beta | zcell − normal | hopper | 1,898.9 (n=3) | 2,096.6 (n=3) | -197.8 | [-605.6, 210.1] | -2.09 (2) | 0.1722 | 1.0000 | Δ -42.2 / -369.4 / -181.7 |
+| no-beta | zshuffle − normal | hopper | 1,605.1 (n=3) | 2,096.6 (n=3) | -491.5 | [-844.7, -138.3] | -5.99 (2) | 0.0268 | 0.7765 | Δ -396.9 / -422.7 / -655.0 |
+| no-beta | zfreeze − normal | halfcheetah | 9,004.4 (n=5) | 9,351.7 (n=5) | -347.3 | [-570.3, -124.3] | -4.32 (4) | 0.0124 | 0.4124 | Δ -147.8 / -210.0 / -395.3 / -606.6 / -376.7 |
+| no-beta | zzero − normal | halfcheetah | 14.5 (n=5) | 9,351.7 (n=5) | -9,337.2 | [-10,321.2, -8,353.3] | -26.35 (4) | <0.0001 | 0.0006 | Δ -9,055.8 / -9,371.5 / -10,684.7 / -8,714.9 / -8,859.2 |
+| no-beta | zcell − normal | halfcheetah | 9,436.1 (n=5) | 9,351.7 (n=5) | +84.4 | [-546.7, 715.5] | 0.37 (4) | 0.7293 | 1.0000 | Δ +203.5 / +710.9 / +36.3 / +172.1 / -700.9 |
+| no-beta | zshuffle − normal | halfcheetah | 8,673.3 (n=5) | 9,351.7 (n=5) | -678.5 | [-1,111.2, -245.7] | -4.35 (4) | 0.0121 | 0.4124 | Δ -294.5 / -731.9 / -770.8 / -411.1 / -1,184.0 |
+| nodyn | zfreeze − normal | hopper | 2,403.1 (n=3) | 2,638.9 (n=3) | -235.7 | [-457.8, -13.7] | -4.57 (2) | 0.0447 | 1.0000 | Δ -237.6 / -145.5 / -324.2 |
+| nodyn | zzero − normal | hopper | 1,413.0 (n=3) | 2,638.9 (n=3) | -1,225.9 | [-3,671.5, 1,219.7] | -2.16 (2) | 0.1637 | 1.0000 | Δ -91.1 / -1,735.3 / -1,851.3 |
+| nodyn | zcell − normal | hopper | 2,680.6 (n=3) | 2,638.9 (n=3) | +41.7 | [-176.5, 260.0] | 0.82 (2) | 0.4971 | 1.0000 | Δ +35.5 / -42.9 / +132.5 |
+| nodyn | zshuffle − normal | hopper | 2,151.9 (n=3) | 2,638.9 (n=3) | -487.0 | [-878.8, -95.2] | -5.35 (2) | 0.0332 | 0.9305 | Δ -323.0 / -637.6 / -500.3 |
+| nodyn | zfreeze − normal | halfcheetah | 10,054.2 (n=3) | 10,307.1 (n=3) | -253.0 | [-744.4, 238.5] | -2.21 (2) | 0.1572 | 1.0000 | Δ -60.3 / -455.6 / -243.0 |
+| nodyn | zzero − normal | halfcheetah | 238.4 (n=3) | 10,307.1 (n=3) | -10,068.8 | [-12,285.6, -7,851.9] | -19.54 (2) | 0.0026 | 0.1079 | Δ -9,038.9 / -10,553.0 / -10,614.3 |
+| nodyn | zcell − normal | halfcheetah | 10,333.2 (n=3) | 10,307.1 (n=3) | +26.0 | [-115.4, 167.5] | 0.79 (2) | 0.5113 | 1.0000 | Δ -31.0 / +82.9 / +26.3 |
+| nodyn | zshuffle − normal | halfcheetah | 9,619.8 (n=3) | 10,307.1 (n=3) | -687.3 | [-1,508.2, 133.7] | -3.60 (2) | 0.0692 | 1.0000 | Δ -308.4 / -916.3 / -837.2 |
+| nodyn | zfreeze − normal | walker2d | 5,298.6 (n=3) | 5,336.6 (n=3) | -38.0 | [-125.4, 49.4] | -1.87 (2) | 0.2021 | 1.0000 | Δ -6.0 / -75.7 / -32.4 |
+| nodyn | zzero − normal | walker2d | 66.4 (n=3) | 5,336.6 (n=3) | -5,270.2 | [-7,858.6, -2,681.7] | -8.76 (2) | 0.0128 | 0.4124 | Δ -6,041.7 / -5,684.0 / -4,084.8 |
+| nodyn | zcell − normal | walker2d | 5,317.3 (n=3) | 5,336.6 (n=3) | -19.3 | [-105.5, 67.0] | -0.96 (2) | 0.4379 | 1.0000 | Δ +20.8 / -37.1 / -41.5 |
+| nodyn | zshuffle − normal | walker2d | 5,279.4 (n=3) | 5,336.6 (n=3) | -57.1 | [-220.5, 106.3] | -1.50 (2) | 0.2714 | 1.0000 | Δ -5.5 / -34.7 / -131.2 |
+| noprobe | zfreeze − normal | hopper | 2,225.2 (n=3) | 2,415.5 (n=3) | -190.2 | [-473.2, 92.7] | -2.89 (2) | 0.1016 | 1.0000 | Δ -183.7 / -79.7 / -307.2 |
+| noprobe | zzero − normal | hopper | 97.8 (n=3) | 2,415.5 (n=3) | -2,317.6 | [-3,329.7, -1,305.6] | -9.85 (2) | 0.0101 | 0.3550 | Δ -2,067.2 / -2,787.7 / -2,098.0 |
+| noprobe | zcell − normal | hopper | 2,307.2 (n=3) | 2,415.5 (n=3) | -108.3 | [-216.6, 0.0] | -4.30 (2) | 0.0500 | 1.0000 | Δ -155.5 / -69.6 / -99.8 |
+| noprobe | zshuffle − normal | hopper | 2,261.8 (n=3) | 2,415.5 (n=3) | -153.6 | [-253.6, -53.7] | -6.61 (2) | 0.0221 | 0.6631 | Δ -108.3 / -167.3 / -185.3 |
+| noprobe | zfreeze − normal | halfcheetah | 9,212.0 (n=3) | 9,557.6 (n=3) | -345.6 | [-1,165.4, 474.2] | -1.81 (2) | 0.2114 | 1.0000 | Δ -714.9 / -79.5 / -242.3 |
+| noprobe | zzero − normal | halfcheetah | -256.2 (n=3) | 9,557.6 (n=3) | -9,813.7 | [-12,443.3, -7,184.2] | -16.06 (2) | 0.0039 | 0.1504 | Δ -8,601.7 / -10,556.6 / -10,283.0 |
+| noprobe | zcell − normal | halfcheetah | 9,416.8 (n=3) | 9,557.6 (n=3) | -140.8 | [-1,342.8, 1,061.2] | -0.50 (2) | 0.6643 | 1.0000 | Δ -695.3 / +77.2 / +195.7 |
+| noprobe | zshuffle − normal | halfcheetah | 9,205.7 (n=3) | 9,557.6 (n=3) | -351.9 | [-1,575.1, 871.4] | -1.24 (2) | 0.3414 | 1.0000 | Δ -920.1 / -50.6 / -84.9 |
+| noprobe | zfreeze − normal | walker2d | 4,493.7 (n=3) | 4,769.1 (n=3) | -275.4 | [-661.4, 110.7] | -3.07 (2) | 0.0918 | 1.0000 | Δ -178.0 / -454.6 / -193.5 |
+| noprobe | zzero − normal | walker2d | -8.1 (n=3) | 4,769.1 (n=3) | -4,777.2 | [-6,748.8, -2,805.5] | -10.43 (2) | 0.0091 | 0.3267 | Δ -3,948.3 / -4,852.9 / -5,530.3 |
+| noprobe | zcell − normal | walker2d | 4,577.3 (n=3) | 4,769.1 (n=3) | -191.8 | [-640.3, 256.6] | -1.84 (2) | 0.2070 | 1.0000 | Δ +0.9 / -356.9 / -219.5 |
+| noprobe | zshuffle − normal | walker2d | 4,644.7 (n=3) | 4,769.1 (n=3) | -124.4 | [-354.6, 105.9] | -2.32 (2) | 0.1457 | 1.0000 | Δ -150.5 / -21.4 / -201.2 |
+| RMA+ | zfreeze − normal | hopper | 2,095.2 (n=1) | 2,102.2 (n=1) | -7.0 | — | — | — | — | Δ -7.0 |
+| RMA+ | zzero − normal | hopper | 302.1 (n=1) | 2,102.2 (n=1) | -1,800.1 | — | — | — | — | Δ -1,800.1 |
+| RMA+ | zcell − normal | hopper | 2,096.3 (n=1) | 2,102.2 (n=1) | -5.9 | — | — | — | — | Δ -5.9 |
+| RMA+ | zshuffle − normal | hopper | 2,099.1 (n=1) | 2,102.2 (n=1) | -3.0 | — | — | — | — | Δ -3.0 |
+| RMA+ | zfreeze − normal | halfcheetah | 9,867.6 (n=3) | 9,862.9 (n=3) | +4.7 | [-133.1, 142.4] | 0.15 (2) | 0.8977 | 1.0000 | Δ +3.9 / -50.4 / +60.5 |
+| RMA+ | zzero − normal | halfcheetah | 1,714.3 (n=3) | 9,862.9 (n=3) | -8,148.6 | [-12,941.9, -3,355.4] | -7.31 (2) | 0.0182 | 0.5636 | Δ -6,310.6 / -7,977.0 / -10,158.3 |
+| RMA+ | zcell − normal | halfcheetah | 9,851.4 (n=3) | 9,862.9 (n=3) | -11.6 | [-172.3, 149.2] | -0.31 (2) | 0.7861 | 1.0000 | Δ -10.7 / -76.7 / +52.7 |
+| RMA+ | zshuffle − normal | halfcheetah | 9,865.4 (n=3) | 9,862.9 (n=3) | +2.5 | [-78.7, 83.7] | 0.13 (2) | 0.9070 | 1.0000 | Δ +11.7 / -33.8 / +29.6 |
+
+- No test for zfreeze − normal on hopper: needs at least two seeds per side (left 1, right 1).
+- No test for zzero − normal on hopper: needs at least two seeds per side (left 1, right 1).
+- No test for zcell − normal on hopper: needs at least two seeds per side (left 1, right 1).
+- No test for zshuffle − normal on hopper: needs at least two seeds per side (left 1, right 1).
+Holm over all 48 (task × contrast) pairs with a test in this table (every arm × task × intervention with a test); 4 rejected at 0.05 after adjustment.
+
+Decodability of the context from z, mean over the training seeds.
+
+| arm | task | seeds | between-cell variance fraction | ridge R², all cells | ridge R², in-range cells | ridge R², out-of-range cells | probe-head R², mass | probe-head R², friction | note |
+|---|---|---|---|---|---|---|---|---|---|
+| sr_full | halfcheetah | 0, 1, 2, 3, 4 | 7.27e-05 | 0.593 | — | 0.594 | 0.388 | -1.55 |  |
+| sr_full | hopper | 0, 1, 2, 3, 4 | 0.00017 | 0.729 | 0.618 | 0.73 | 0.739 | 0.52 |  |
+| sr_full | walker2d | 0, 1, 2, 3, 4 | 8.04e-05 | 0.498 | — | 0.499 | 0.19 | 0.21 |  |
+| sr_full_nodyn | halfcheetah | 0, 1, 2 | 7.95e-05 | 0.545 | — | 0.557 | 0.45 | -1.52 |  |
+| sr_full_nodyn | hopper | 0, 1, 2 | 0.000125 | 0.692 | 0.735 | 0.694 | 0.655 | 0.555 |  |
+| sr_full_nodyn | walker2d | 0, 1, 2 | 5.86e-05 | 0.294 | — | 0.297 | 0.115 | 0.0488 |  |
+| sr_full_noprobe | halfcheetah | 0, 1, 2 | 2.28e-05 | 0.293 | — | 0.291 | -0.0103 | -1.53 | probe head untrained (lambda_probe = 0): its R² is not informative |
+| sr_full_noprobe | hopper | 0, 1, 2 | 5.27e-05 | 0.389 | 0.199 | 0.396 | -0.189 | -0.234 | probe head untrained (lambda_probe = 0): its R² is not informative |
+| sr_full_noprobe | walker2d | 0, 1, 2 | 1.19e-05 | 0.179 | — | 0.18 | -0.0967 | -0.102 | probe head untrained (lambda_probe = 0): its R² is not informative |
+| sr_rma_plus | halfcheetah | 0, 1, 2 | 1.28e-12 | 1.36e-05 | — | 1.3e-05 | -0.00282 | -1.58 | probe head untrained (lambda_probe = 0): its R² is not informative |
+| sr_rma_plus | hopper | 1 | 2.1e-08 | -3.65e-06 | -2.03e-14 | -3.27e-07 | -0.0613 | -0.0661 | probe head untrained (lambda_probe = 0): its R² is not informative |
+
+
+## T5 Compute
+
+From the job folders: the training device, the wall-clock training time and peak RSS of the finished trainings, and the parameter count (weight and bias elements) of the inference networks of a loadable `ckpt/final.pt`. Action scale/bias buffers and normaliser statistics are not counted; `critics` are training-only.
+
+| arm | task | device | job folders (seeds) | trained | train wall, h (mean; per seed) | peak RSS, GiB (max) | inference parameters |
+|---|---|---|---|---|---|---|---|
+| original RMA | hopper | — | — | — | — | — | — |
+| original RMA | halfcheetah | — | — | — | — | — | — |
+| original RMA | walker2d | — | — | — | — | — | — |
+| rma_fixed | hopper | cpu | 3 (0, 1, 2) | 3 | 31.09 (30.92 / 31.05 / 31.31) | 4.69 | 176,742 (adapter state_dict) |
+| rma_fixed | halfcheetah | cpu | 3 (0, 1, 2) | 3 | 31.52 (31.65 / 31.44 / 31.48) | 7.29 | 180,108 (adapter state_dict) |
+| rma_fixed | walker2d | cpu | 3 (0, 1, 2) | 3 | 30.87 (30.84 / 30.95 / 30.81) | 7.29 | 180,108 (adapter state_dict) |
+| rma_fixed_pert | hopper | cpu | 3 (0, 1, 2) | 3 | 30.80 (31.07 / 30.97 / 30.38) | 4.69 | 176,742 (adapter state_dict) |
+| rma_fixed_pert | halfcheetah | cpu | 3 (0, 1, 2) | 3 | 31.43 (31.29 / 31.73 / 31.28) | 7.29 | 180,108 (adapter state_dict) |
+| rma_fixed_pert | walker2d | cpu | 3 (0, 1, 2) | 3 | 31.13 (31.46 / 31.04 / 30.89) | 7.29 | 180,108 (adapter state_dict) |
+| rma_fixed_long | hopper | — | — | — | — | — | — |
+| rma_fixed_long | halfcheetah | — | — | — | — | — | — |
+| rma_fixed_long | walker2d | — | — | — | — | — | — |
+| attr_plain | hopper | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| attr_plain | halfcheetah | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| attr_plain | walker2d | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| attr_plain_pert | hopper | cpu | 5 (0, 1, 2, 3, 4) | 5 | 36.40 (36.54 / 35.97 / 36.13 / 37.03 / 36.32) | 1.92 | encoder 32,352 + forward_head 80,651 + probe 66 + actor 144,646 = 257,715 |
+| attr_plain_pert | halfcheetah | cpu | 5 (0, 1, 2, 3, 4) | 5 | 36.31 (36.45 / 36.53 / 36.59 / 36.50 / 35.50) | 2.59 | encoder 32,640 + forward_head 84,497 + probe 66 + actor 147,724 = 264,927 |
+| attr_plain_pert | walker2d | cpu | 5 (0, 1, 2, 3, 4) | 5 | 36.57 (36.46 / 36.70 / 36.69 / 36.31 / 36.68) | 2.59 | encoder 32,640 + forward_head 84,497 + probe 66 + actor 147,724 = 264,927 |
+| attr_nopert | hopper | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| attr_nopert | halfcheetah | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| attr_nopert | walker2d | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| Full | hopper | cuda | 5 (0, 1, 2, 3, 4) | 5 | 25.14 (26.41 / 26.34 / 26.16 / 21.08 / 25.74) | 3.05 | encoder 32,352 + forward_head 80,651 + probe 66 + actor 144,646 = 257,715 |
+| Full | halfcheetah | cuda | 5 (0, 1, 2, 3, 4) | 5 | 24.40 (26.58 / 26.53 / 26.50 / 21.26 / 21.12) | 3.72 | encoder 32,640 + forward_head 84,497 + probe 66 + actor 147,724 = 264,927 |
+| Full | walker2d | cuda | 5 (0, 1, 2, 3, 4) | 5 | 26.23 (26.65 / 26.61 / 26.02 / 25.97 / 25.90) | 3.72 | encoder 32,640 + forward_head 84,497 + probe 66 + actor 147,724 = 264,927 |
+| no-beta | hopper | cuda | 5 (0, 1, 2, 3, 4) | 3 | 31.91 (31.79 / 32.08 / 31.88) | 3.04 | encoder 32,352 + forward_head 80,651 + probe 66 + actor 144,646 = 257,715 |
+| no-beta | halfcheetah | cuda | 5 (0, 1, 2, 3, 4) | 5 | 33.24 (33.91 / 32.85 / 34.29 / 31.75 / 33.41) | 3.71 | encoder 32,640 + forward_head 84,497 + probe 66 + actor 147,724 = 264,927 |
+| no-beta | walker2d | cuda | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| nodyn | hopper | cuda | 3 (0, 1, 2) | 3 | 27.87 (25.44 / 29.14 / 29.02) | 3.05 | encoder 32,352 + forward_head 80,651 + probe 66 + actor 144,646 = 257,715 |
+| nodyn | halfcheetah | cuda | 3 (0, 1, 2) | 3 | 25.61 (25.65 / 25.65 / 25.54) | 3.72 | encoder 32,640 + forward_head 84,497 + probe 66 + actor 147,724 = 264,927 |
+| nodyn | walker2d | cuda | 3 (0, 1, 2) | 3 | 29.01 (29.46 / 35.74 / 21.82) | 3.72 | encoder 32,640 + forward_head 84,497 + probe 66 + actor 147,724 = 264,927 |
+| noprobe | hopper | cuda | 3 (0, 1, 2) | 3 | 29.43 (25.25 / 28.44 / 34.61) | 3.05 | encoder 32,352 + forward_head 80,651 + probe 66 + actor 144,646 = 257,715 |
+| noprobe | halfcheetah | cuda | 3 (0, 1, 2) | 3 | 25.49 (25.54 / 25.52 / 25.41) | 3.72 | encoder 32,640 + forward_head 84,497 + probe 66 + actor 147,724 = 264,927 |
+| noprobe | walker2d | cuda | 3 (0, 1, 2) | 3 | 30.55 (35.15 / 35.17 / 21.31) | 3.72 | encoder 32,640 + forward_head 84,497 + probe 66 + actor 147,724 = 264,927 |
+| RMA+ | hopper | cuda | 1 (1) | 1 | 18.10 (18.10) | 3.05 | encoder 32,352 + forward_head 80,651 + probe 66 + actor 144,646 = 257,715 |
+| RMA+ | halfcheetah | cuda | 3 (0, 1, 2) | 3 | 20.25 (21.24 / 18.28 / 21.22) | 3.72 | encoder 32,640 + forward_head 84,497 + probe 66 + actor 147,724 = 264,927 |
+| RMA+ | walker2d | — | — | — | — | — | — |
+| attr_nopert_nobeta | hopper | — | — | — | — | — | — |
+| attr_nopert_nobeta | halfcheetah | cpu | 1 (0) | 0 | — | — | — |
+| attr_nopert_nobeta | walker2d | — | — | — | — | — | — |
+| attr_plain_beta | hopper | — | — | — | — | — | — |
+| attr_plain_beta | halfcheetah | cpu | 1 (0) | 0 | — | — | — |
+| attr_plain_beta | walker2d | — | — | — | — | — | — |
+| attr_nohist | hopper | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| attr_nohist | halfcheetah | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| attr_nohist | walker2d | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| attr_labelenc | hopper | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| attr_labelenc | halfcheetah | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| attr_labelenc | walker2d | cpu | 5 (0, 1, 2, 3, 4) | 0 | — | — | — |
+| attr_nopriv | hopper | — | — | — | — | — | — |
+| attr_nopriv | halfcheetah | — | — | — | — | — | — |
+| attr_nopriv | walker2d | — | — | — | — | — | — |
+| attr_full_cpu | hopper | cpu | 2 (0, 1) | 0 | — | — | — |
+| attr_full_cpu | halfcheetah | cpu | 2 (0, 1) | 0 | — | — | — |
+| attr_full_cpu | walker2d | cpu | 2 (0, 1) | 0 | — | — | — |
+
+
+Recipe facts: SR arms use batch 256 with one critic update, one actor update and one encoder update per environment step; the original RMA baseline used batch 32.
+
+## T6 External validity — perturbation families outside the training distribution
+
+From the analysis manifest: seed-averaged plain mean return at each perturbation level (n seeds in the row label). `*` marks the all-nominal cell of the family.
+
+
+### ext_gain — uniform action gain (executed action = clip(gain x a)), 7 levels
+
+**hopper**
+
+| arm | gain 0.4 | gain 0.6 | gain 0.8 | gain 1 | gain 1.2 | gain 1.4 | gain 1.6 |
+|---|---|---|---|---|---|---|---|
+| sr_full (n=5) | 332.2 | 881.1 | 2,271.0 | 3,967.1 * | 3,645.9 | 3,443.4 | 3,275.7 |
+| sr_full_nobeta (n=3) | 340.9 | 806.4 | 2,366.0 | 2,303.6 * | 2,623.2 | 2,111.3 | 1,975.5 |
+| sr_full_nodyn (n=3) | 333.2 | 846.6 | 2,467.9 | 3,653.6 * | 3,641.4 | 3,604.8 | 3,623.5 |
+| sr_full_noprobe (n=3) | 325.1 | 748.1 | 2,317.5 | 3,802.0 * | 3,794.7 | 3,784.2 | 3,607.7 |
+| sr_rma_plus (n=1) | 19.1 | 386.1 | 1,927.6 | 3,817.5 * | 3,698.5 | 3,085.1 | 2,785.0 |
+
+
+**halfcheetah**
+
+| arm | gain 0.4 | gain 0.6 | gain 0.8 | gain 1 | gain 1.2 | gain 1.4 | gain 1.6 |
+|---|---|---|---|---|---|---|---|
+| sr_full (n=5) | 1,355.2 | 4,437.0 | 11,493.2 | 14,603.5 * | 14,639.3 | 13,410.5 | 11,918.4 |
+| sr_full_nobeta (n=5) | 913.7 | 4,525.0 | 11,687.9 | 14,521.1 * | 14,491.1 | 13,172.8 | 12,083.0 |
+| sr_full_nodyn (n=3) | 751.5 | 4,799.4 | 11,145.6 | 14,678.8 * | 14,679.8 | 13,446.1 | 12,164.8 |
+| sr_full_noprobe (n=3) | 488.2 | 4,615.3 | 10,776.1 | 14,210.4 * | 13,867.7 | 13,198.1 | 12,017.1 |
+| sr_rma_plus (n=3) | 1,387.7 | 4,576.1 | 11,546.6 | 14,759.7 * | 14,630.2 | 13,009.7 | 11,677.1 |
+
+
+**walker2d**
+
+| arm | gain 0.4 | gain 0.6 | gain 0.8 | gain 1 | gain 1.2 | gain 1.4 | gain 1.6 |
+|---|---|---|---|---|---|---|---|
+| sr_full (n=5) | 391.3 | 5,298.3 | 6,381.7 | 6,906.8 * | 6,754.7 | 6,500.4 | 6,333.1 |
+| sr_full_nodyn (n=3) | 500.0 | 4,756.5 | 5,706.8 | 6,082.3 * | 5,995.1 | 5,932.4 | 5,887.6 |
+| sr_full_noprobe (n=3) | 499.6 | 4,331.4 | 5,538.9 | 6,131.5 * | 6,071.3 | 6,033.0 | 6,000.6 |
+
+
+### ext_damping — joint damping x {0.25, 0.5, 1, 2, 4} and friction x {0.5, 1, 2}
+
+**hopper**
+
+| arm | damping | friction 0.5 | friction 1 | friction 2 |
+|---|---|---|---|---|
+| sr_full (n=5) | 0.25 | 2,009.4 | 3,656.0 | 215.5 |
+| sr_full (n=5) | 0.5 | 1,999.1 | 3,830.6 | 212.3 |
+| sr_full (n=5) | 1 | 1,952.7 | 3,967.1 * | 218.1 |
+| sr_full (n=5) | 2 | 2,081.4 | 3,522.6 | 227.6 |
+| sr_full (n=5) | 4 | 1,737.2 | 2,710.1 | 240.1 |
+| sr_full_nobeta (n=3) | 0.25 | 1,481.2 | 2,817.8 | 237.2 |
+| sr_full_nobeta (n=3) | 0.5 | 1,543.4 | 3,107.7 | 237.9 |
+| sr_full_nobeta (n=3) | 1 | 1,764.1 | 2,303.6 * | 239.8 |
+| sr_full_nobeta (n=3) | 2 | 1,518.8 | 2,262.0 | 234.2 |
+| sr_full_nobeta (n=3) | 4 | 1,186.1 | 2,285.5 | 223.1 |
+| sr_full_nodyn (n=3) | 0.25 | 2,506.1 | 3,716.1 | 289.1 |
+| sr_full_nodyn (n=3) | 0.5 | 2,278.3 | 3,684.5 | 289.3 |
+| sr_full_nodyn (n=3) | 1 | 2,088.0 | 3,653.6 * | 290.2 |
+| sr_full_nodyn (n=3) | 2 | 2,119.4 | 3,561.4 | 293.1 |
+| sr_full_nodyn (n=3) | 4 | 1,902.6 | 2,580.2 | 292.4 |
+| sr_full_noprobe (n=3) | 0.25 | 1,803.4 | 3,874.5 | 151.5 |
+| sr_full_noprobe (n=3) | 0.5 | 1,803.3 | 3,847.7 | 151.4 |
+| sr_full_noprobe (n=3) | 1 | 1,791.5 | 3,802.0 * | 151.1 |
+| sr_full_noprobe (n=3) | 2 | 1,776.4 | 3,605.5 | 153.3 |
+| sr_full_noprobe (n=3) | 4 | 1,546.0 | 2,849.0 | 162.6 |
+| sr_rma_plus (n=1) | 0.25 | 1,047.0 | 3,833.9 | 156.9 |
+| sr_rma_plus (n=1) | 0.5 | 1,025.3 | 3,826.7 | 156.9 |
+| sr_rma_plus (n=1) | 1 | 1,003.0 | 3,817.5 * | 157.4 |
+| sr_rma_plus (n=1) | 2 | 958.6 | 3,869.5 | 158.4 |
+| sr_rma_plus (n=1) | 4 | 1,122.6 | 2,169.2 | 201.1 |
+
+
+**halfcheetah**
+
+| arm | damping | friction 0.5 | friction 1 | friction 2 |
+|---|---|---|---|---|
+| sr_full (n=5) | 0.25 | 7,170.4 | 5,115.8 | 2,372.9 |
+| sr_full (n=5) | 0.5 | 12,415.6 | 10,038.4 | 5,049.7 |
+| sr_full (n=5) | 1 | 14,040.9 | 14,603.5 * | 13,623.3 |
+| sr_full (n=5) | 2 | 5,014.8 | 5,308.4 | 5,389.4 |
+| sr_full (n=5) | 4 | 1,137.1 | 1,231.9 | 1,157.0 |
+| sr_full_nobeta (n=5) | 0.25 | 8,415.3 | 5,228.3 | 2,297.8 |
+| sr_full_nobeta (n=5) | 0.5 | 12,392.4 | 7,978.7 | 4,383.4 |
+| sr_full_nobeta (n=5) | 1 | 14,322.6 | 14,521.1 * | 13,529.7 |
+| sr_full_nobeta (n=5) | 2 | 4,525.6 | 4,832.0 | 4,683.5 |
+| sr_full_nobeta (n=5) | 4 | 828.3 | 884.8 | 942.1 |
+| sr_full_nodyn (n=3) | 0.25 | 6,346.0 | 4,873.9 | 2,593.5 |
+| sr_full_nodyn (n=3) | 0.5 | 11,051.4 | 8,914.0 | 4,953.3 |
+| sr_full_nodyn (n=3) | 1 | 14,685.7 | 14,678.8 * | 13,469.8 |
+| sr_full_nodyn (n=3) | 2 | 4,691.1 | 4,794.6 | 4,873.9 |
+| sr_full_nodyn (n=3) | 4 | 1,732.5 | 1,682.7 | 1,552.6 |
+| sr_full_noprobe (n=3) | 0.25 | 6,557.4 | 3,987.7 | 2,424.0 |
+| sr_full_noprobe (n=3) | 0.5 | 12,566.0 | 9,312.8 | 5,367.1 |
+| sr_full_noprobe (n=3) | 1 | 13,682.5 | 14,210.4 * | 12,695.6 |
+| sr_full_noprobe (n=3) | 2 | 4,923.1 | 5,027.7 | 4,670.7 |
+| sr_full_noprobe (n=3) | 4 | 614.6 | 726.4 | 599.1 |
+| sr_rma_plus (n=3) | 0.25 | 7,832.2 | 4,969.0 | 1,981.8 |
+| sr_rma_plus (n=3) | 0.5 | 11,051.6 | 7,868.6 | 4,990.8 |
+| sr_rma_plus (n=3) | 1 | 14,446.4 | 14,759.7 * | 14,144.7 |
+| sr_rma_plus (n=3) | 2 | 4,572.4 | 4,652.7 | 4,822.7 |
+| sr_rma_plus (n=3) | 4 | 1,581.4 | 1,612.2 | 1,735.5 |
+
+
+**walker2d**
+
+| arm | damping | friction 0.5 | friction 1 | friction 2 |
+|---|---|---|---|---|
+| sr_full (n=5) | 0.25 | 6,504.6 | 6,894.2 | 4,368.9 |
+| sr_full (n=5) | 0.5 | 6,497.0 | 6,899.7 | 4,280.0 |
+| sr_full (n=5) | 1 | 6,492.4 | 6,906.8 * | 4,376.7 |
+| sr_full (n=5) | 2 | 6,480.8 | 6,910.0 | 4,528.8 |
+| sr_full (n=5) | 4 | 6,429.0 | 6,870.0 | 4,677.0 |
+| sr_full_nodyn (n=3) | 0.25 | 5,834.7 | 6,073.5 | 4,422.1 |
+| sr_full_nodyn (n=3) | 0.5 | 5,829.2 | 6,084.9 | 4,578.7 |
+| sr_full_nodyn (n=3) | 1 | 5,847.8 | 6,082.3 * | 4,664.6 |
+| sr_full_nodyn (n=3) | 2 | 5,854.3 | 6,087.1 | 4,999.5 |
+| sr_full_nodyn (n=3) | 4 | 5,866.0 | 6,073.3 | 5,293.0 |
+| sr_full_noprobe (n=3) | 0.25 | 5,678.7 | 6,137.8 | 4,693.1 |
+| sr_full_noprobe (n=3) | 0.5 | 5,675.1 | 6,135.8 | 4,531.9 |
+| sr_full_noprobe (n=3) | 1 | 5,678.6 | 6,131.5 * | 4,538.5 |
+| sr_full_noprobe (n=3) | 2 | 5,672.6 | 6,123.8 | 4,254.9 |
+| sr_full_noprobe (n=3) | 4 | 5,675.7 | 6,080.9 | 3,881.5 |
+
+
+### ext_gravity — gravity x {0.7, 0.85, 1, 1.15, 1.3} and torso mass x {0.7, 1, 1.3}
+
+**hopper**
+
+| arm | gravity | mass 0.7 | mass 1 | mass 1.3 |
+|---|---|---|---|---|
+| sr_full (n=5) | 0.7 | 2,248.0 | 1,634.0 | 1,203.7 |
+| sr_full (n=5) | 0.85 | 2,488.0 | 3,205.1 | 2,997.8 |
+| sr_full (n=5) | 1 | 2,818.7 | 3,967.1 * | 3,867.8 |
+| sr_full (n=5) | 1.15 | 3,216.8 | 3,231.2 | 3,390.0 |
+| sr_full (n=5) | 1.3 | 2,932.2 | 2,752.5 | 2,867.7 |
+| sr_full_nobeta (n=3) | 0.7 | 2,618.4 | 868.4 | 495.3 |
+| sr_full_nobeta (n=3) | 0.85 | 2,464.6 | 3,380.0 | 2,029.1 |
+| sr_full_nobeta (n=3) | 1 | 3,667.9 | 2,303.6 * | 2,555.0 |
+| sr_full_nobeta (n=3) | 1.15 | 3,343.8 | 3,209.4 | 1,698.2 |
+| sr_full_nobeta (n=3) | 1.3 | 3,190.3 | 2,520.5 | 2,289.2 |
+| sr_full_nodyn (n=3) | 0.7 | 2,373.3 | 2,278.6 | 1,493.0 |
+| sr_full_nodyn (n=3) | 0.85 | 3,455.8 | 3,644.4 | 3,157.7 |
+| sr_full_nodyn (n=3) | 1 | 3,444.4 | 3,653.6 * | 3,058.9 |
+| sr_full_nodyn (n=3) | 1.15 | 3,416.7 | 3,661.0 | 3,248.5 |
+| sr_full_nodyn (n=3) | 1.3 | 3,401.2 | 3,380.4 | 2,461.4 |
+| sr_full_noprobe (n=3) | 0.7 | 2,576.3 | 2,331.7 | 937.8 |
+| sr_full_noprobe (n=3) | 0.85 | 3,350.2 | 2,891.9 | 2,920.0 |
+| sr_full_noprobe (n=3) | 1 | 3,580.9 | 3,802.0 * | 2,607.9 |
+| sr_full_noprobe (n=3) | 1.15 | 3,500.1 | 3,776.0 | 2,591.4 |
+| sr_full_noprobe (n=3) | 1.3 | 3,467.2 | 2,549.6 | 2,318.7 |
+| sr_rma_plus (n=1) | 0.7 | 2,845.9 | 3,598.9 | 2,435.3 |
+| sr_rma_plus (n=1) | 0.85 | 1,897.0 | 3,706.8 | 2,009.3 |
+| sr_rma_plus (n=1) | 1 | 1,970.9 | 3,817.5 * | 3,732.4 |
+| sr_rma_plus (n=1) | 1.15 | 1,770.8 | 3,812.4 | 3,736.5 |
+| sr_rma_plus (n=1) | 1.3 | 3,381.4 | 3,676.2 | 3,732.9 |
+
+
+**halfcheetah**
+
+| arm | gravity | mass 0.7 | mass 1 | mass 1.3 |
+|---|---|---|---|---|
+| sr_full (n=5) | 0.7 | 10,595.3 | 12,182.7 | 12,574.8 |
+| sr_full (n=5) | 0.85 | 12,437.7 | 13,799.8 | 14,113.7 |
+| sr_full (n=5) | 1 | 13,431.1 | 14,603.5 * | 13,922.9 |
+| sr_full (n=5) | 1.15 | 13,866.6 | 13,753.7 | 10,456.4 |
+| sr_full (n=5) | 1.3 | 12,598.8 | 10,350.3 | 6,520.7 |
+| sr_full_nobeta (n=5) | 0.7 | 11,068.9 | 12,765.5 | 13,461.5 |
+| sr_full_nobeta (n=5) | 0.85 | 12,618.0 | 14,547.8 | 14,060.5 |
+| sr_full_nobeta (n=5) | 1 | 13,984.0 | 14,521.1 * | 13,704.2 |
+| sr_full_nobeta (n=5) | 1.15 | 13,996.8 | 13,255.1 | 10,581.6 |
+| sr_full_nobeta (n=5) | 1.3 | 12,244.6 | 11,046.1 | 6,832.7 |
+| sr_full_nodyn (n=3) | 0.7 | 9,954.1 | 12,284.7 | 13,015.4 |
+| sr_full_nodyn (n=3) | 0.85 | 12,727.7 | 14,441.4 | 14,265.9 |
+| sr_full_nodyn (n=3) | 1 | 14,205.1 | 14,678.8 * | 13,957.0 |
+| sr_full_nodyn (n=3) | 1.15 | 14,126.5 | 13,637.2 | 11,724.2 |
+| sr_full_nodyn (n=3) | 1.3 | 12,319.3 | 11,282.4 | 7,294.9 |
+| sr_full_noprobe (n=3) | 0.7 | 10,006.8 | 11,326.2 | 11,708.9 |
+| sr_full_noprobe (n=3) | 0.85 | 11,992.4 | 13,062.5 | 13,387.8 |
+| sr_full_noprobe (n=3) | 1 | 12,663.2 | 14,210.4 * | 13,360.2 |
+| sr_full_noprobe (n=3) | 1.15 | 13,753.6 | 13,511.5 | 11,206.7 |
+| sr_full_noprobe (n=3) | 1.3 | 12,766.5 | 10,874.2 | 6,959.3 |
+| sr_rma_plus (n=3) | 0.7 | 9,029.6 | 11,773.5 | 13,082.9 |
+| sr_rma_plus (n=3) | 0.85 | 11,830.0 | 14,157.7 | 14,676.3 |
+| sr_rma_plus (n=3) | 1 | 13,510.0 | 14,759.7 * | 14,171.1 |
+| sr_rma_plus (n=3) | 1.15 | 13,976.2 | 14,097.0 | 11,329.9 |
+| sr_rma_plus (n=3) | 1.3 | 12,967.6 | 11,160.8 | 7,566.1 |
+
+
+**walker2d**
+
+| arm | gravity | mass 0.7 | mass 1 | mass 1.3 |
+|---|---|---|---|---|
+| sr_full (n=5) | 0.7 | 6,037.0 | 6,139.8 | 6,217.6 |
+| sr_full (n=5) | 0.85 | 6,580.8 | 6,636.7 | 6,679.3 |
+| sr_full (n=5) | 1 | 6,864.5 | 6,906.8 * | 6,906.0 |
+| sr_full (n=5) | 1.15 | 6,950.6 | 6,939.5 | 6,923.1 |
+| sr_full (n=5) | 1.3 | 6,950.7 | 6,883.0 | 6,787.3 |
+| sr_full_nodyn (n=3) | 0.7 | 5,389.3 | 5,400.6 | 5,516.2 |
+| sr_full_nodyn (n=3) | 0.85 | 5,708.1 | 5,837.0 | 5,750.5 |
+| sr_full_nodyn (n=3) | 1 | 5,994.7 | 6,082.3 * | 6,048.7 |
+| sr_full_nodyn (n=3) | 1.15 | 6,113.1 | 6,183.3 | 6,085.9 |
+| sr_full_nodyn (n=3) | 1.3 | 6,097.6 | 6,081.2 | 5,991.1 |
+| sr_full_noprobe (n=3) | 0.7 | 5,325.5 | 5,496.8 | 5,609.2 |
+| sr_full_noprobe (n=3) | 0.85 | 5,647.7 | 5,884.5 | 6,014.5 |
+| sr_full_noprobe (n=3) | 1 | 5,906.6 | 6,131.5 * | 6,193.3 |
+| sr_full_noprobe (n=3) | 1.15 | 6,057.5 | 6,214.9 | 6,173.1 |
+| sr_full_noprobe (n=3) | 1.3 | 6,034.9 | 6,092.3 | 6,000.8 |
+
+
+## T7 Learning curves — return of the inference-only snapshots
+
+From the analysis manifest: every third test cell and the nominal condition, 10 episodes per cell, scored at the training step of each snapshot. `mean` averages the per-cell means over the grid cells and then over the training seeds.
+
+— no learning-curve receipt in the analysis manifest yet.
+
+## C1-C9 — the pre-registered contrasts
+
+Difference = left − right on `full`. Welch between two trainings, the paired test for two rules of the same checkpoint (C8, evaluated on Full). A contrast whose arm is absent on a task reads `data missing`.
+
+- **C1** `Full - attr_nopert` — Contribution of change D (action-gain perturbation) when adaptation is on.
+- **C2** `attr_plain_pert - attr_plain` — Contribution of change D when there is no adaptation and no beta.
+- **C3** `Full - attr_plain_pert` — Contribution of the method's own components (history representation and beta) on top of the recipe and D.
+- **C4** `attr_plain - original RMA` — Contribution of the training recipe (single stage, batch, normalization).
+- **C5** `rma_fixed - original RMA` — Change brought by repairing the RMA implementation.
+- **C6** `Full - rma_fixed_pert` — Method comparison under equal conditions (D and the repaired recipe on both sides).
+- **C7** `Full - sr_full_nobeta` — Total effect of beta in training and evaluation.
+- **C8** `same checkpoint: betamin - beta1; gated - betamin` — Effect of beta at inference; effect of the gate.
+- **C9** `Full - attr_nohist; attr_labelenc - Full` — Effect of z with beta kept on; label supervision versus prediction supervision.
+
+| id | contrast | task | left mean (n) | right mean (n) | difference | 95% t interval | t (df) | p | p Holm | test | per-seed values |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| C1 | Full - attr_nopert | hopper | 2,415.0 (n=5) | — | data missing | — | — | — | — | — | — |
+| C1 | Full - attr_nopert | halfcheetah | 9,748.7 (n=5) | — | data missing | — | — | — | — | — | — |
+| C1 | Full - attr_nopert | walker2d | 5,999.8 (n=5) | — | data missing | — | — | — | — | — | — |
+| C2 | attr_plain_pert - attr_plain | hopper | 2,334.9 (n=5) | — | data missing | — | — | — | — | — | — |
+| C2 | attr_plain_pert - attr_plain | halfcheetah | 9,329.9 (n=5) | — | data missing | — | — | — | — | — | — |
+| C2 | attr_plain_pert - attr_plain | walker2d | 4,020.6 (n=5) | — | data missing | — | — | — | — | — | — |
+| C3 | Full - attr_plain_pert | hopper | 2,415.0 (n=5) | 2,334.9 (n=5) | +80.1 | [-473.5, 633.8] | 0.34 (6.8) | 0.7410 | 1.0000 | welch | — |
+| C3 | Full - attr_plain_pert | halfcheetah | 9,748.7 (n=5) | 9,329.9 (n=5) | +418.8 | [-830.3, 1,668.0] | 0.79 (7.1) | 0.4543 | 1.0000 | welch | — |
+| C3 | Full - attr_plain_pert | walker2d | 5,999.8 (n=5) | 4,020.6 (n=5) | +1,979.2 | [1,346.0, 2,612.3] | 7.80 (5.5) | 0.0003 | 0.0058 | welch | — |
+| C4 | attr_plain - original RMA | hopper | — | 1,392.4 (n=5) | data missing | — | — | — | — | — | — |
+| C4 | attr_plain - original RMA | halfcheetah | — | 7,334.0 (n=5) | data missing | — | — | — | — | — | — |
+| C4 | attr_plain - original RMA | walker2d | — | 3,112.8 (n=5) | data missing | — | — | — | — | — | — |
+| C5 | rma_fixed - original RMA | hopper | 1,176.1 (n=3) | 1,392.4 (n=5) | -216.3 | [-399.9, -32.8] | -3.16 (4.4) | 0.0300 | 0.3929 | welch | rma_fixed 1,181.8 / 1,147.3 / 1,199.2 · original RMA 1,278.3 / 1,519.4 / 1,413.9 / 1,547.2 / 1,203.4 |
+| C5 | rma_fixed - original RMA | halfcheetah | 8,976.5 (n=3) | 7,334.0 (n=5) | +1,642.5 | [95.5, 3,189.5] | 2.60 (6.0) | 0.0408 | 0.4894 | welch | rma_fixed 8,441.5 / 9,649.0 / 8,838.8 · original RMA 8,815.5 / 6,164.9 / 7,313.6 / 6,223.8 / 8,152.1 |
+| C5 | rma_fixed - original RMA | walker2d | 3,329.6 (n=3) | 3,112.8 (n=5) | +216.8 | [-1,602.7, 2,036.3] | 0.31 (4.6) | 0.7667 | 1.0000 | welch | rma_fixed 3,463.2 / 2,349.9 / 4,175.7 · original RMA 4,762.4 / 2,945.7 / 2,769.5 / 2,946.4 / 2,140.0 |
+| C6 | Full - rma_fixed_pert | hopper | 2,415.0 (n=5) | 1,716.4 (n=3) | +698.6 | [227.5, 1,169.7] | 3.80 (5.1) | 0.0124 | 0.1980 | welch | Full 2,387.8 / 2,808.8 / 2,563.8 / 2,121.3 / 2,193.4 · rma_fixed_pert 1,591.0 / 1,985.7 / 1,572.6 |
+| C6 | Full - rma_fixed_pert | halfcheetah | 9,748.7 (n=5) | 9,210.1 (n=3) | +538.7 | [-716.4, 1,793.7] | 1.06 (5.9) | 0.3327 | 1.0000 | welch | Full 9,105.4 / 9,866.3 / 11,265.7 / 9,803.1 / 8,703.1 · rma_fixed_pert 9,230.1 / 9,655.4 / 8,744.7 |
+| C6 | Full - rma_fixed_pert | walker2d | 5,999.8 (n=5) | 4,998.2 (n=3) | +1,001.6 | [-459.8, 2,463.0] | 2.09 (3.3) | 0.1209 | 1.0000 | welch | Full 5,362.7 / 5,791.9 / 5,788.3 / 6,429.3 / 6,626.7 · rma_fixed_pert 4,202.0 / 5,165.2 / 5,627.3 |
+| C7 | Full - sr_full_nobeta | hopper | 2,415.0 (n=5) | 2,096.6 (n=3) | +318.4 | [-96.1, 732.9] | 1.90 (5.7) | 0.1082 | 1.0000 | welch | Full 2,387.8 / 2,808.8 / 2,563.8 / 2,121.3 / 2,193.4 · no-beta 1,893.9 / 2,119.6 / 2,276.3 |
+| C7 | Full - sr_full_nobeta | halfcheetah | 9,748.7 (n=5) | 9,351.7 (n=5) | +397.0 | [-834.8, 1,628.7] | 0.77 (6.7) | 0.4685 | 1.0000 | welch | — |
+| C7 | Full - sr_full_nobeta | walker2d | 5,999.8 (n=5) | — | data missing | — | — | — | — | — | — |
+| C8 | betamin - beta1 | hopper | 2,415.0 (n=5) | 2,220.8 (n=5) | +194.2 | [34.2, 354.3] | 3.37 (4) | 0.0281 | 0.3929 | paired | Δ +413.8 / +178.5 / +82.6 / +174.0 / +122.4 |
+| C8 | betamin - beta1 | halfcheetah | 9,748.7 (n=5) | 9,290.4 (n=5) | +458.3 | [109.7, 806.9] | 3.65 (4) | 0.0218 | 0.3264 | paired | Δ +955.4 / +400.9 / +298.9 / +310.4 / +325.9 |
+| C8 | betamin - beta1 | walker2d | 5,999.8 (n=5) | 5,811.3 (n=5) | +188.4 | [-28.6, 405.5] | 2.41 (4) | 0.0735 | 0.8082 | paired | Δ +210.4 / +318.8 / +195.5 / -105.7 / +323.2 |
+| C8 | gated - betamin | hopper | 2,355.4 (n=5) | 2,415.0 (n=5) | -59.6 | [-176.0, 56.8] | -1.42 (4) | 0.2282 | 1.0000 | paired | Δ -190.1 / -124.6 / -22.2 / +14.7 / +24.1 |
+| C8 | gated - betamin | halfcheetah | 9,606.1 (n=5) | 9,748.7 (n=5) | -142.6 | [-330.8, 45.6] | -2.10 (4) | 0.1032 | 1.0000 | paired | Δ -405.5 / -131.4 / -85.6 / -61.1 / -29.5 |
+| C8 | gated - betamin | walker2d | 5,901.4 (n=5) | 5,999.8 (n=5) | -98.4 | [-243.6, 46.8] | -1.88 (4) | 0.1331 | 1.0000 | paired | Δ +29.4 / -237.8 / -195.9 / -2.0 / -85.8 |
+| C9 | Full - attr_nohist | hopper | 2,415.0 (n=5) | — | data missing | — | — | — | — | — | — |
+| C9 | Full - attr_nohist | halfcheetah | 9,748.7 (n=5) | — | data missing | — | — | — | — | — | — |
+| C9 | Full - attr_nohist | walker2d | 5,999.8 (n=5) | — | data missing | — | — | — | — | — | — |
+| C9 | attr_labelenc - Full | hopper | — | 2,415.0 (n=5) | data missing | — | — | — | — | — | — |
+| C9 | attr_labelenc - Full | halfcheetah | — | 9,748.7 (n=5) | data missing | — | — | — | — | — | — |
+| C9 | attr_labelenc - Full | walker2d | — | 5,999.8 (n=5) | data missing | — | — | — | — | — | — |
+
+Holm over all 17 (task × contrast) pairs with a test in this table (the task × contrast pairs of this table); 1 rejected at 0.05 after adjustment.
+
+Other metrics of the same contrasts (difference [95% t interval]).
+
+| arm | contrast | task | ood | in_range | nominal | worst10 | termination_rate |
+|---|---|---|---|---|---|---|---|
+| C1 | Full - attr_nopert | hopper | — | — | — | — | — |
+| C1 | Full - attr_nopert | halfcheetah | — | — | — | — | — |
+| C1 | Full - attr_nopert | walker2d | — | — | — | — | — |
+| C2 | attr_plain_pert - attr_plain | hopper | — | — | — | — | — |
+| C2 | attr_plain_pert - attr_plain | halfcheetah | — | — | — | — | — |
+| C2 | attr_plain_pert - attr_plain | walker2d | — | — | — | — | — |
+| C3 | Full - attr_plain_pert | hopper | +50.5 [-525.2, 626.2] | +347.2 [-162.5, 856.8] | +261.6 [62.8, 460.4] | -89.7 [-245.6, 66.2] | +3.3% [-32.1%, 38.7%] |
+| C3 | Full - attr_plain_pert | halfcheetah | +440.1 [-813.6, 1,693.7] | -1,194.0 [-2,436.3, 48.3] | -1,266.3 [-2,493.3, -39.2] | +767.4 [-682.1, 2,216.8] | +0.0% (no test) |
+| C3 | Full - attr_plain_pert | walker2d | +1,987.2 [1,350.6, 2,623.8] | +1,474.6 [855.6, 2,093.6] | +1,435.9 [823.8, 2,048.0] | +2,822.2 [1,337.8, 4,306.6] | -12.6% [-21.3%, -3.9%] |
+| C4 | attr_plain - original RMA | hopper | — | — | — | — | — |
+| C4 | attr_plain - original RMA | halfcheetah | — | — | — | — | — |
+| C4 | attr_plain - original RMA | walker2d | — | — | — | — | — |
+| C5 | rma_fixed - original RMA | hopper | -252.7 [-384.9, -120.5] | +110.8 [-930.9, 1,152.6] | +162.9 [-1,744.4, 2,070.1] | -67.6 [-371.8, 236.6] | +9.5% [2.1%, 16.9%] |
+| C5 | rma_fixed - original RMA | halfcheetah | +1,622.9 [67.4, 3,178.4] | +3,129.9 [1,315.3, 4,944.5] | +3,394.6 [1,374.0, 5,415.3] | -635.6 [-2,386.5, 1,115.3] | +0.0% (no test) |
+| C5 | rma_fixed - original RMA | walker2d | +198.5 [-1,645.7, 2,042.6] | +1,370.4 [-212.7, 2,953.5] | +1,012.4 [8.9, 2,016.0] | -577.4 [-2,142.0, 987.1] | +2.3% [-35.2%, 39.9%] |
+| C6 | Full - rma_fixed_pert | hopper | +669.3 [246.9, 1,091.7] | +962.4 [-631.6, 2,556.3] | +1,072.9 [-906.1, 3,051.9] | -34.6 [-221.1, 151.8] | -21.8% [-50.0%, 6.4%] |
+| C6 | Full - rma_fixed_pert | halfcheetah | +523.2 [-736.9, 1,783.2] | +1,716.2 [499.8, 2,932.6] | +1,711.4 [507.1, 2,915.8] | -1,396.4 [-2,710.6, -82.3] | +0.0% (no test) |
+| C6 | Full - rma_fixed_pert | walker2d | +1,008.5 [-473.0, 2,489.9] | +568.9 [-98.3, 1,236.2] | +557.9 [-173.6, 1,289.4] | +1,856.9 [-1,123.1, 4,836.8] | -10.5% [-38.0%, 16.9%] |
+| C7 | Full - sr_full_nobeta | hopper | +246.6 [-142.2, 635.4] | +964.8 [-497.5, 2,427.0] | +1,663.5 [729.1, 2,598.0] | -125.5 [-364.3, 113.3] | -15.4% [-44.0%, 13.3%] |
+| C7 | Full - sr_full_nobeta | halfcheetah | +400.9 [-833.6, 1,635.4] | +97.9 [-1,502.7, 1,698.4] | +82.4 [-1,531.6, 1,696.3] | -13.1 [-1,297.3, 1,271.0] | +0.0% (no test) |
+| C7 | Full - sr_full_nobeta | walker2d | — | — | — | — | — |
+| C8 | betamin - beta1 | hopper | +183.2 [41.0, 325.4] | +293.6 [-189.8, 777.1] | +277.6 [-363.2, 918.5] | -63.5 [-141.0, 14.0] | -12.8% [-19.0%, -6.6%] |
+| C8 | betamin - beta1 | halfcheetah | +464.3 [109.2, 819.5] | +0.1 [-281.1, 281.3] | -133.0 [-352.7, 86.7] | +324.7 [55.3, 594.0] | +0.0% (no test) |
+| C8 | betamin - beta1 | walker2d | +189.2 [-26.5, 404.9] | +141.5 [-789.2, 1,072.2] | +392.7 [-1,262.5, 2,047.8] | +1,231.7 [-106.0, 2,569.3] | -7.9% [-14.1%, -1.7%] |
+| C8 | gated - betamin | hopper | -40.0 [-144.5, 64.6] | -236.4 [-709.1, 236.3] | -310.9 [-997.4, 375.6] | +6.9 [-31.1, 45.0] | +9.0% [2.2%, 15.8%] |
+| C8 | gated - betamin | halfcheetah | -144.6 [-337.7, 48.6] | +5.1 [-332.7, 342.8] | +102.3 [-163.9, 368.5] | -48.2 [-140.1, 43.7] | +0.0% (no test) |
+| C8 | gated - betamin | walker2d | -98.5 [-248.4, 51.4] | -91.7 [-878.6, 695.2] | -295.2 [-1,673.0, 1,082.7] | -398.4 [-1,109.7, 312.9] | +5.3% [0.3%, 10.4%] |
+| C9 | Full - attr_nohist | hopper | — | — | — | — | — |
+| C9 | Full - attr_nohist | halfcheetah | — | — | — | — | — |
+| C9 | Full - attr_nohist | walker2d | — | — | — | — | — |
+| C9 | attr_labelenc - Full | hopper | — | — | — | — | — |
+| C9 | attr_labelenc - Full | halfcheetah | — | — | — | — | — |
+| C9 | attr_labelenc - Full | walker2d | — | — | — | — | — |
+
+## G-P0 gate
+
+Rule (recipe): Evaluated once the P0 arms and the repaired RMA arms are complete, on the test grid, with the statistics above.
+
+- Branch I when: C3 = Full - attr_plain_pert is positive on at least 2 of 3 tasks with Holm-adjusted p < 0.05.
+- Branch II when: Otherwise.
+- Always: If C1 or C2 is significant, D is written as a core component and the main table includes rma_fixed_pert and attr_plain_pert. C6 is the only admissible reading of 'improvement over RMA'; '1.3-1.9x over the original RMA' is a footnote about the original implementation.
+
+**State: READY** — branch II.
+
+Inputs complete: every required arm has at least 3 seeds on every task (5 for the decision: provisional).
+
+C3 = Full − attr_plain_pert per task (Holm over the three tasks of C3; a task counts towards branch I when the difference is positive and rejected after Holm):
+
+| task | difference | 95% t interval | p | p Holm (tasks of C3) | positive | rejected after Holm | counts for branch I | seeds left vs right |
+|---|---|---|---|---|---|---|---|---|
+| hopper | +80.1 | [-473.5, 633.8] | 0.7410 | 0.9087 | yes | no | no | 5 vs 5 |
+| halfcheetah | +418.8 | [-830.3, 1,668.0] | 0.4543 | 0.9087 | yes | no | no | 5 vs 5 |
+| walker2d | +1,979.2 | [1,346.0, 2,612.3] | 0.0003 | 0.0010 | yes | yes | yes | 5 vs 5 |
+
+
+C1 (Full − attr_nopert): not evaluated, an arm has no data on hopper, halfcheetah, walker2d.
+C2 (attr_plain_pert − attr_plain): not evaluated, an arm has no data on hopper, halfcheetah, walker2d.
+
+## Gaps
+
+Every missing (arm, task, seed, rule) is listed in `attribution_verdict.json` under `gaps`.
+- analysis: attr_plain_pert / ext_damping: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4
+- analysis: attr_plain_pert / ext_gain: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4
+- analysis: attr_plain_pert / ext_gravity: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4
+- analysis: attr_plain_pert / zcell: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4
+- analysis: attr_plain_pert / zfreeze: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4
+- analysis: attr_plain_pert / zshuffle: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4
+- analysis: attr_plain_pert / zzero: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4
+- decodability: attr_plain_pert / z_decode: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4
+- decodability: sr_full_nobeta / z_decode: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2
+- formal: attr_full_cpu / betamin: halfcheetah: seeds 0,1; hopper: seeds 0,1; walker2d: seeds 0,1 (job state TRAINING)
+- formal: attr_labelenc / betamin: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (job state TRAINING)
+- formal: attr_nohist / betamin: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (job state TRAINING)
+- formal: attr_nopert / betamin: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (job state TRAINING)
+- formal: attr_nopert_nobeta / beta1: halfcheetah: seeds 0 (job state TRAINING)
+- formal: attr_nopert_nobeta / beta1: halfcheetah: seeds 1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (no job folder)
+- formal: attr_nopriv / betamin: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (no job folder)
+- formal: attr_plain / beta1: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (job state TRAINING)
+- formal: attr_plain_beta / betamin: halfcheetah: seeds 0 (job state TRAINING)
+- formal: attr_plain_beta / betamin: halfcheetah: seeds 1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (no job folder)
+- formal: rma_fixed / gated: halfcheetah: seeds 3,4; hopper: seeds 3; walker2d: seeds 3,4 (job folder without status)
+- formal: rma_fixed / gated: hopper: seeds 4 (no job folder)
+- formal: rma_fixed_long / gated: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (no job folder)
+- formal: rma_fixed_pert / gated: halfcheetah: seeds 3,4; hopper: seeds 3,4; walker2d: seeds 3,4 (no job folder)
+- formal: sr_full_nobeta / beta1: hopper: seeds 3,4; walker2d: seeds 0,1,2,3,4 (job state TRAINING)
+- formal: sr_full_nodyn / betamin: halfcheetah: seeds 3,4; hopper: seeds 3,4; walker2d: seeds 3,4 (no job folder)
+- formal: sr_full_noprobe / betamin: halfcheetah: seeds 3,4; hopper: seeds 3,4; walker2d: seeds 3,4 (no job folder)
+- formal: sr_rma_plus / beta1: halfcheetah: seeds 3,4; hopper: seeds 0,2,3,4; walker2d: seeds 0,1,2,3,4 (no job folder)
+- supplementary: attr_labelenc / beta1: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (job state TRAINING)
+- supplementary: attr_nohist / beta1: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (job state TRAINING)
+- supplementary: attr_nopert / beta1: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (job state TRAINING)
+- supplementary: attr_nopriv / beta1: halfcheetah: seeds 0,1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (no job folder)
+- supplementary: attr_plain_beta / beta1: halfcheetah: seeds 0 (job state TRAINING)
+- supplementary: attr_plain_beta / beta1: halfcheetah: seeds 1,2,3,4; hopper: seeds 0,1,2,3,4; walker2d: seeds 0,1,2,3,4 (no job folder)
+- supplementary: sr_rma_plus / betamin: halfcheetah: seeds 3,4; hopper: seeds 0,2,3,4; walker2d: seeds 0,1,2,3,4 (no job folder)
+
+Data notes (not errors):
+
+- sr_full hopper seed3 zcell: 2 cells fell back to another z
+- sr_full hopper seed3 zshuffle: 20 cells fell back to another z

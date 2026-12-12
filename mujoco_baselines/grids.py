@@ -100,3 +100,38 @@ def summary() -> dict:
         s[t] = {"n": len(g), "n_ood": sum(1 for c in g if c["is_ood"]),
                 "nominal_mass": nominal_torso_mass(t)}
     return s
+
+
+DEV_SPECS = {
+    "hopper": (("2.625", "3.125", "3.875", "4.375"), ("0.65", "0.85", "1.15", "1.35")),
+    "halfcheetah": (("3.75", "5.25", "7.25", "8.75"), ("0.85", "1.45", "2.35", "3.25")),
+    "walker2d": (("1.5", "3.5", "5.5", "7.5"), ("0.375", "0.875", "1.375", "1.875")),
+}
+
+
+def dev_grid(task: str) -> list[dict]:
+    """Separate design grid, with stable IDs and no official test cells."""
+    nominal = Fraction(nominal_torso_mass(task)).limit_denominator(1000)
+    mass_min, mass_max = MASS_RANGE_TRAIN
+    fric_min, fric_max = FRICTION_RANGE_TRAIN
+    mass_strings, fric_strings = DEV_SPECS[task]
+    mass_nums, mass_den, fric_nums, fric_den = GRID_SPECS[task]
+    official_masses = {Fraction(n, mass_den) for n in mass_nums}
+    official_frictions = {Fraction(n, fric_den) for n in fric_nums}
+    conditions = []
+    for mass_str in mass_strings:
+        mass = Fraction(mass_str)
+        for fric_str in fric_strings:
+            friction = Fraction(fric_str)
+            if ((mass in official_masses and friction in official_frictions)
+                    or (mass == nominal and friction == 1)):
+                raise ValueError(f"DEV and test overlap for {task}: {mass}, {friction}")
+            conditions.append(dict(
+                condition_id=1000 + len(conditions),
+                condition_str=f"dev_m{mass_str}_f{fric_str}",
+                mass_kg=float(mass), friction_multiplier=float(friction),
+                is_ood=not (mass_min <= mass / nominal <= mass_max
+                            and fric_min <= friction <= fric_max),
+                is_nominal=False,
+            ))
+    return conditions

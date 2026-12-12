@@ -1,0 +1,12 @@
+{"task": "hopper", "seed": 0, "root": "sr_fixed_ablation", "cells": 30, "normal": 1874.4, "frozen_z": 1802.9, "delta": -71.5, "cells_frozen_worse_by_>10%": 5, "between_condition_z_var": 0.0001}
+{"task": "walker2d", "seed": 2, "root": "sr_fixed_ablation", "cells": 22, "normal": 4163.0, "frozen_z": 4107.7, "delta": -55.4, "cells_frozen_worse_by_>10%": 1, "between_condition_z_var": 0.00241}
+{"task": "walker2d", "seed": 2, "root": "sr_fixed_ablation", "cells": 22, "normal": 5252.1, "frozen_z": 5494.4, "delta": 242.3, "cells_frozen_worse_by_>10%": 4, "between_condition_z_var": 0.00029}
+{"task": "walker2d", "seed": 1, "root": "sr_fixed_ablation", "cells": 22, "normal": 4842.7, "frozen_z": 4553.9, "delta": -288.8, "cells_frozen_worse_by_>10%": 7, "between_condition_z_var": 0.00018}
+{"task": "hopper", "seed": 2, "root": "sr_fixed_ablation", "cells": 30, "normal": 2824.1, "frozen_z": 2499.9, "delta": -324.2, "cells_frozen_worse_by_>10%": 13, "between_condition_z_var": 0.00013}
+{"task": "walker2d", "seed": 0, "root": "sr_fixed_ablation", "cells": 22, "normal": 3888.1, "frozen_z": 3663.5, "delta": -224.6, "cells_frozen_worse_by_>10%": 5, "between_condition_z_var": 0.00086}
+{"task": "walker2d", "seed": 1, "root": "sr_fixed_ablation", "cells": 22, "normal": 5683.6, "frozen_z": 5704.7, "delta": 21.1, "cells_frozen_worse_by_>10%": 0, "between_condition_z_var": 0.00457}
+{"task": "hopper", "seed": 2, "root": "sr_fixed_ablation", "cells": 30, "normal": 2706.8, "frozen_z": 2378.1, "delta": -328.8, "cells_frozen_worse_by_>10%": 13, "between_condition_z_var": 0.01316}
+{"task": "walker2d", "seed": 0, "root": "sr_fixed_ablation", "cells": 22, "normal": 6164.4, "frozen_z": 6151.0, "delta": -13.4, "cells_frozen_worse_by_>10%": 0, "between_condition_z_var": 0.00687}
+{"task": "hopper", "seed": 0, "root": "sr_fixed_ablation", "cells": 30, "normal": 3109.5, "frozen_z": 2550.7, "delta": -558.8, "cells_frozen_worse_by_>10%": 13, "between_condition_z_var": 0.0037}
+{"task": "hopper", "seed": 1, "root": "sr_fixed_ablation", "cells": 30, "normal": 3162.8, "frozen_z": 3140.4, "delta": -22.4, "cells_frozen_worse_by_>10%": 4, "between_condition_z_var": 0.01013}
+{"task": "hopper", "seed": 1, "root": "sr_fixed_ablation", "cells": 30, "normal": 3132.2, "frozen_z": 3093.2, "delta": -39.0, "cells_frozen_worse_by_>10%": 1, "between_condition_z_var": 5e-05}

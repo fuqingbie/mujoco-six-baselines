@@ -1,0 +1,4 @@
+{"task": "hopper", "seed": 1, "root": "sr_rma_plus", "cells": 30, "normal": 1995.3, "frozen_z": 1973.0, "delta": -22.4, "cells_frozen_worse_by_>10%": 2, "between_condition_z_var": 0.0}
+{"task": "halfcheetah", "seed": 0, "root": "sr_rma_plus", "cells": 52, "normal": 9787.0, "frozen_z": 9797.4, "delta": 10.5, "cells_frozen_worse_by_>10%": 3, "between_condition_z_var": 0.0}
+{"task": "halfcheetah", "seed": 1, "root": "sr_rma_plus", "cells": 52, "normal": 10016.9, "frozen_z": 10137.8, "delta": 120.9, "cells_frozen_worse_by_>10%": 5, "between_condition_z_var": 0.0}
+{"task": "halfcheetah", "seed": 2, "root": "sr_rma_plus", "cells": 52, "normal": 9942.5, "frozen_z": 9888.1, "delta": -54.4, "cells_frozen_worse_by_>10%": 6, "between_condition_z_var": 0.0}

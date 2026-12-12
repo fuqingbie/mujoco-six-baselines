@@ -1,0 +1,46 @@
+{
+ "producer": "gpu",
+ "node": "ts-8b1d8247a25a9ba101a26339264a175f-launcher",
+ "cohort": "attribution",
+ "code": {
+  "report": "d1cc4c20f5987d82edb313c0c8a3496fb0ec5708",
+  "training": "80101719390c1b46249960e25fd730f36bcfc7ad",
+  "tool": "5fe42cc805690ed76b5b88ff8cc3f6960bda9c18",
+  "tool_dirty": false,
+  "environment": {
+   "python": "3.11.15",
+   "torch": "2.5.1+cu121",
+   "numpy": "1.26.4",
+   "mujoco": "2.3.7",
+   "gymnasium": "0.29.2",
+   "cuda": "12.1",
+   "gpus": 4
+  }
+ },
+ "counts": {
+  "jobs": 261,
+  "jobs_of_this_round": 108,
+  "trained": 0,
+  "main_eval_done": 0,
+  "supplementary_done": 0,
+  "failed": 0,
+  "archived_keys": 118,
+  "missing_keys": 15,
+  "evaluations": 933,
+  "gaps": 801,
+  "anomalies": 0
+ },
+ "notes": [
+  "第一轮：调度器在运行，无需接管；108 个作业在训，尚无已训完的作业，所以本版不含原始文件。",
+  "重建丢失原件的清单与成本见 rebuild_plan.md；按任务书本机没有启动重训，等用户决定。"
+ ],
+ "payload_included": false,
+ "inbound_expected": [
+  "payload/rma_plus_v1/ (RMA+ first protocol: hopper seeds 0 and 2, walker2d seeds 0-2)",
+  "payload/original_rma/ (episodes of the original RMA)"
+ ],
+ "revision": "20261212T045907Z-8f3d427b29cc",
+ "created_at": "2026-12-12T04:59:07Z",
+ "files": 15,
+ "bytes": 4209148
+}

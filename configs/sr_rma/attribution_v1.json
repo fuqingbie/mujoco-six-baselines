@@ -1,0 +1,250 @@
+{
+  "protocol": "sr_attribution",
+  "tag": "sr-rma-attribution-v1",
+  "fixed_beta": 0.25,
+  "train_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "evaluation_modes": {
+    "attr_nopert": "betamin",
+    "attr_plain_pert": "beta1",
+    "attr_plain": "beta1",
+    "attr_labelenc": "betamin",
+    "attr_nohist": "betamin",
+    "attr_nopert_nobeta": "beta1",
+    "attr_plain_beta": "betamin",
+    "attr_nopriv": "betamin",
+    "attr_full_cpu": "betamin"
+  },
+  "supplementary_evaluation_modes": {
+    "attr_nopert": "beta1",
+    "attr_labelenc": "beta1",
+    "attr_nohist": "beta1",
+    "attr_plain_beta": "beta1",
+    "attr_nopriv": "beta1"
+  },
+  "baseline": {
+    "protocol": "sr_fixed_final",
+    "tag": "sr-rma-fixed-final-v1",
+    "recipe": "configs/sr_rma/fixed_final_v1.json",
+    "commit": "c7acfe454b2bd2ac66e47378769bb9a705685ad1",
+    "sr_full_config_hash": "9a7f0af0165ce1c9d07eedb8895f25762defbfee6333ac6b4246dd66fc6e8756"
+  },
+  "arms": {
+    "attr_nopert": {
+      "action_pert": false
+    },
+    "attr_plain_pert": {
+      "use_history": false,
+      "risk": "none",
+      "gate_train_probability": 0.0
+    },
+    "attr_plain": {
+      "use_history": false,
+      "risk": "none",
+      "gate_train_probability": 0.0,
+      "action_pert": false
+    },
+    "attr_labelenc": {
+      "detach_pred_grad": true,
+      "lambda_probe": 1.0,
+      "lambda_cons": 0.0
+    },
+    "attr_nohist": {
+      "use_history": false
+    },
+    "attr_nopert_nobeta": {
+      "action_pert": false,
+      "risk": "none",
+      "gate_train_probability": 0.0
+    },
+    "attr_plain_beta": {
+      "use_history": false,
+      "action_pert": false
+    },
+    "attr_nopriv": {
+      "critic_context": false
+    },
+    "attr_full_cpu": {}
+  },
+  "factorial_position": {
+    "attr_nopert": "z / - / beta",
+    "attr_plain_pert": "- / D / -",
+    "attr_plain": "- / - / -",
+    "attr_labelenc": "label-supervised encoder",
+    "attr_nohist": "- / D / beta",
+    "attr_nopert_nobeta": "z / - / -",
+    "attr_plain_beta": "- / - / beta",
+    "attr_nopriv": "no privileged critic",
+    "attr_full_cpu": "z / D / beta (device control)"
+  },
+  "priorities": {
+    "P0": [
+      "attr_nopert",
+      "attr_plain_pert",
+      "attr_plain"
+    ],
+    "P1": [
+      "attr_labelenc",
+      "attr_nohist"
+    ],
+    "P2": [
+      "attr_nopert_nobeta",
+      "attr_plain_beta",
+      "attr_nopriv"
+    ],
+    "device_control": {
+      "arm": "attr_full_cpu",
+      "train_seeds": [
+        0,
+        1
+      ]
+    }
+  },
+  "contrasts": [
+    {
+      "id": "C1",
+      "comparison": "Full - attr_nopert",
+      "meaning": "Contribution of change D (action-gain perturbation) when adaptation is on."
+    },
+    {
+      "id": "C2",
+      "comparison": "attr_plain_pert - attr_plain",
+      "meaning": "Contribution of change D when there is no adaptation and no beta."
+    },
+    {
+      "id": "C3",
+      "comparison": "Full - attr_plain_pert",
+      "meaning": "Contribution of the method's own components (history representation and beta) on top of the recipe and D."
+    },
+    {
+      "id": "C4",
+      "comparison": "attr_plain - original RMA",
+      "meaning": "Contribution of the training recipe (single stage, batch, normalization)."
+    },
+    {
+      "id": "C5",
+      "comparison": "rma_fixed - original RMA",
+      "meaning": "Change brought by repairing the RMA implementation."
+    },
+    {
+      "id": "C6",
+      "comparison": "Full - rma_fixed_pert",
+      "meaning": "Method comparison under equal conditions (D and the repaired recipe on both sides)."
+    },
+    {
+      "id": "C7",
+      "comparison": "Full - sr_full_nobeta",
+      "meaning": "Total effect of beta in training and evaluation."
+    },
+    {
+      "id": "C8",
+      "comparison": "same checkpoint: betamin - beta1; gated - betamin",
+      "meaning": "Effect of beta at inference; effect of the gate."
+    },
+    {
+      "id": "C9",
+      "comparison": "Full - attr_nohist; attr_labelenc - Full",
+      "meaning": "Effect of z with beta kept on; label supervision versus prediction supervision."
+    }
+  ],
+  "statistics": {
+    "primary_metric": "Mean return over the full test grid for one training seed (mean over cells and 30 reset episodes).",
+    "between_trainings": "Welch two-sample t test with a 95% t interval. Pairing by seed number is descriptive only.",
+    "same_checkpoint": "Paired t test over training seeds with a 95% t interval and the per-seed differences.",
+    "multiple_comparisons": "Holm correction over task x contrast inside each table; report adjusted p.",
+    "small_samples": "No percentile bootstrap interval below 5 seeds (with 3 seeds it equals [min, max]).",
+    "secondary": "Worst 10% of cells, out-of-range cells, in-range cells, nominal, termination rate, episode length; IQM and stratified bootstrap across tasks."
+  },
+  "gate": {
+    "rule": "Evaluated once the P0 arms and the repaired RMA arms are complete, on the test grid, with the statistics above.",
+    "branch_i": {
+      "when": "C3 = Full - attr_plain_pert is positive on at least 2 of 3 tasks with Holm-adjusted p < 0.05.",
+      "then": "Keep the method narrative. P1 runs in full and C9 separates z, beta and the supervision type. The paper claims: on top of an equal recipe and D, adaptation plus the risk component add X."
+    },
+    "branch_ii": {
+      "when": "Otherwise.",
+      "then": "Reposition the paper: the main line is where extrapolation from a narrow training distribution comes from, or the single-stage recipe with self-perturbation D. SR components are reported as not significant. P1 keeps attr_labelenc and the extra seeds; resources go to external validity and the training-range sweep."
+    },
+    "always": "If C1 or C2 is significant, D is written as a core component and the main table includes rma_fixed_pert and attr_plain_pert. C6 is the only admissible reading of 'improvement over RMA'; '1.3-1.9x over the original RMA' is a footnote about the original implementation."
+  },
+  "selection_provenance": {
+    "as_of_beijing": "2026-12-07",
+    "source": "Task 02 (gain attribution and supplementary experiments), sections 3, 4 and 7",
+    "rule": "Every arm is the frozen Full configuration with exactly the listed change; nothing is tuned on the test grid."
+  },
+  "selected": {
+    "attr_nopert": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.5,
+      "lambda_probe": 0.1,
+      "p_beta_one": 0.25,
+      "action_pert": false
+    },
+    "attr_plain_pert": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.0,
+      "lambda_probe": 0.1,
+      "p_beta_one": 0.25,
+      "use_history": false,
+      "risk": "none"
+    },
+    "attr_plain": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.0,
+      "lambda_probe": 0.1,
+      "p_beta_one": 0.25,
+      "use_history": false,
+      "risk": "none",
+      "action_pert": false
+    },
+    "attr_labelenc": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.5,
+      "lambda_probe": 1.0,
+      "p_beta_one": 0.25,
+      "detach_pred_grad": true,
+      "lambda_cons": 0.0
+    },
+    "attr_nohist": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.5,
+      "lambda_probe": 0.1,
+      "p_beta_one": 0.25,
+      "use_history": false
+    },
+    "attr_nopert_nobeta": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.0,
+      "lambda_probe": 0.1,
+      "p_beta_one": 0.25,
+      "action_pert": false,
+      "risk": "none"
+    },
+    "attr_plain_beta": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.5,
+      "lambda_probe": 0.1,
+      "p_beta_one": 0.25,
+      "use_history": false,
+      "action_pert": false
+    },
+    "attr_nopriv": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.5,
+      "lambda_probe": 0.1,
+      "p_beta_one": 0.25,
+      "critic_context": false
+    },
+    "attr_full_cpu": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.5,
+      "lambda_probe": 0.1,
+      "p_beta_one": 0.25
+    }
+  }
+}

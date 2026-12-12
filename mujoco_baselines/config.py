@@ -83,6 +83,43 @@ QARL = dict(
     device="cpu",  # measured: tiny-batch SAC is 3-4x faster on CPU; GPU+MPS adds per-launch latency
 )
 
+# SR-RMA uses the same real-transition budget and environment as Phase B.
+SR_RMA_BASE = dict(
+    budget=SHARED_BUDGET, learning_starts=5000, gamma=0.99, tau=0.005,
+    batch_size=256, utd=1, policy_frequency=2, policy_lr=3e-4, q_lr=3e-4,
+    autotune=True, grad_clip_critic=10.0, num_quantiles=32, quantile_kappa=1.0,
+    hidden=256, obs_norm=True, obs_norm_clip=10.0, history_length=50,
+    z_dim=32, z_bounded=True, encoder_lr=3e-4, encoder_batch=256,
+    encoder_loss="dyn", lambda_dyn=1.0, lambda_cons=0.1, lambda_probe=0.1,
+    fwd_hidden=256, risk="gated", beta_min=0.25, p_beta_one=0.5,
+    gate_window=10, gate_ema=0.2, gate_beta_init=1.0, gate_calib_samples=50_000,
+    fixed_beta_eval=None, action_pert=False, p_pert=0.5, gain_low=0.6, gain_high=1.4,
+    stage_mode="concurrent", save_interval=200_000, log_freq=1000, device="cpu",
+)
+
+SR_RMA_VARIANTS = {
+    "sr_c": dict(encoder_loss="label", risk="none", lambda_dyn=0.0,
+                 lambda_cons=0.0, lambda_probe=1.0),
+    "sr_ca": dict(risk="none"),
+    "sr_strict": {},
+    "sr_full": dict(action_pert=True),
+    # Ablation baselines: both start from the identical Full recipe; the only
+    # differences enter through the frozen ablation recipe's overrides
+    # (detach_pred_grad for sr_full_nodyn, lambda_probe=0 for sr_full_noprobe).
+    "sr_full_nodyn": dict(action_pert=True),
+    "sr_full_noprobe": dict(action_pert=True),
+}
+
+# The two encoder-supervision changes compose on the frozen Full recipe.
+# Keep this variant outside the legacy DEV sweep and its formal receipt.
+SR_RMA_PLUS = dict(SR_RMA_VARIANTS["sr_full"], detach_pred_grad=True, lambda_probe=0.0)
+
+# Keep the Full architecture and encoder losses. Risk="none" makes all
+# replay and evaluation beta values 1, with no episode beta draw.
+SR_FULL_NO_BETA = dict(SR_RMA_VARIANTS["sr_full"], risk="none", gate_train_probability=0.0)
+
+RMA_TUNED = dict(RMA, batch_size=256, obs_norm=True)
+
 # paper budgets per task for the model-based pair
 _MBPO_ORIG = {"hopper": 125_000, "halfcheetah": 400_000, "walker2d": 300_000}
 _MBPO_SCALE = {t: SHARED_BUDGET / b for t, b in _MBPO_ORIG.items()}

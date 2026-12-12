@@ -1,0 +1,110 @@
+{
+  "state": "READY",
+  "minimum_seeds": 3,
+  "decision_seeds": 5,
+  "required_arms": [
+    "sr_full",
+    "attr_plain_pert",
+    "rma_fixed",
+    "rma_fixed_pert"
+  ],
+  "seeds": {
+    "sr_full/hopper": 5,
+    "sr_full/halfcheetah": 5,
+    "sr_full/walker2d": 5,
+    "attr_plain_pert/hopper": 5,
+    "attr_plain_pert/halfcheetah": 5,
+    "attr_plain_pert/walker2d": 5,
+    "rma_fixed/hopper": 3,
+    "rma_fixed/halfcheetah": 3,
+    "rma_fixed/walker2d": 3,
+    "rma_fixed_pert/hopper": 3,
+    "rma_fixed_pert/halfcheetah": 3,
+    "rma_fixed_pert/walker2d": 3
+  },
+  "missing_inputs": [],
+  "complete": false,
+  "rule": {
+    "rule": "Evaluated once the P0 arms and the repaired RMA arms are complete, on the test grid, with the statistics above.",
+    "branch_i": {
+      "when": "C3 = Full - attr_plain_pert is positive on at least 2 of 3 tasks with Holm-adjusted p < 0.05.",
+      "then": "Keep the method narrative. P1 runs in full and C9 separates z, beta and the supervision type. The paper claims: on top of an equal recipe and D, adaptation plus the risk component add X."
+    },
+    "branch_ii": {
+      "when": "Otherwise.",
+      "then": "Reposition the paper: the main line is where extrapolation from a narrow training distribution comes from, or the single-stage recipe with self-perturbation D. SR components are reported as not significant. P1 keeps attr_labelenc and the extra seeds; resources go to external validity and the training-range sweep."
+    },
+    "always": "If C1 or C2 is significant, D is written as a core component and the main table includes rma_fixed_pert and attr_plain_pert. C6 is the only admissible reading of 'improvement over RMA'; '1.3-1.9x over the original RMA' is a footnote about the original implementation."
+  },
+  "branch": "II",
+  "c3": {
+    "hopper": {
+      "difference": 80.1378020909342,
+      "ci_low": -473.4753435693508,
+      "ci_high": 633.7509477512192,
+      "p": 0.7409563497948278,
+      "p_holm_tasks": 0.9086982341475991,
+      "rejected_tasks": false,
+      "positive": true,
+      "significant": false,
+      "n_left": 5,
+      "n_right": 5,
+      "test": "welch"
+    },
+    "halfcheetah": {
+      "difference": 418.848035037654,
+      "ci_low": -830.3110047367529,
+      "ci_high": 1668.0070748120609,
+      "p": 0.45434911707379955,
+      "p_holm_tasks": 0.9086982341475991,
+      "rejected_tasks": false,
+      "positive": true,
+      "significant": false,
+      "n_left": 5,
+      "n_right": 5,
+      "test": "welch"
+    },
+    "walker2d": {
+      "difference": 1979.1809738621173,
+      "ci_low": 1346.0353428538292,
+      "ci_high": 2612.3266048704054,
+      "p": 0.00034183576212036743,
+      "p_holm_tasks": 0.0010255072863611023,
+      "rejected_tasks": true,
+      "positive": true,
+      "significant": true,
+      "n_left": 5,
+      "n_right": 5,
+      "test": "welch"
+    }
+  },
+  "c1": {
+    "left": "sr_full",
+    "right": "attr_nopert",
+    "evaluated": false,
+    "tasks_without_data": [
+      "hopper",
+      "halfcheetah",
+      "walker2d"
+    ],
+    "per_task": {},
+    "significant_tasks": [],
+    "any_significant": null
+  },
+  "c2": {
+    "left": "attr_plain_pert",
+    "right": "attr_plain",
+    "evaluated": false,
+    "tasks_without_data": [
+      "hopper",
+      "halfcheetah",
+      "walker2d"
+    ],
+    "per_task": {},
+    "significant_tasks": [],
+    "any_significant": null
+  },
+  "c3_tasks_passing": [
+    "walker2d"
+  ]
+}

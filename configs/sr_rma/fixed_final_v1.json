@@ -1,0 +1,61 @@
+{
+  "protocol": "sr_fixed_final",
+  "fixed_beta": 0.25,
+  "train_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "evaluation_modes": {
+    "sr_full": "betamin",
+    "rma_tuned": "gated"
+  },
+  "selected": {
+    "sr_full": {
+      "beta_min": 0.25,
+      "gate_train_probability": 0.5,
+      "lambda_probe": 0.1,
+      "p_beta_one": 0.25
+    },
+    "rma_tuned": {
+      "adapter_lr": 0.001,
+      "batch_size": 256,
+      "history_length": 30
+    }
+  },
+  "selection_provenance": {
+    "as_of_beijing": "2026-11-26T10:58:00+08:00",
+    "eval_grid": "dev",
+    "train_seeds": [
+      100,
+      101
+    ],
+    "comparison_mode": "betamin",
+    "reference": "original RMA dev means from configs/sr_rma/dev_reference.json",
+    "criterion": "largest equal-weight mean of task return divided by that task's reference return, across the completed rounds with fixed-beta evaluation",
+    "selected_round": "retry_round1",
+    "candidates": [
+      {
+        "name": "round0",
+        "mean_return": {
+          "hopper": 2520.8,
+          "halfcheetah": 9732.9,
+          "walker2d": 4873.1
+        },
+        "normalized_mean": 1.523337505347427
+      },
+      {
+        "name": "retry_round1",
+        "mean_return": {
+          "hopper": 2408.6,
+          "halfcheetah": 9553.1,
+          "walker2d": 6042.7
+        },
+        "normalized_mean": 1.611852488948723
+      }
+    ],
+    "rma_tuned_selection": "initial round DEV winner, held fixed across retry rounds"
+  }
+}

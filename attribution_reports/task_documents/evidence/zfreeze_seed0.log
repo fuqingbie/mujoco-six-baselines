@@ -1,0 +1,3 @@
+{"task": "hopper", "seed": 0, "cells": 30, "normal": 2330.8, "frozen_z": 2292.9, "delta": -37.9, "cells_frozen_worse_by_>10%": 7, "between_condition_z_var": 0.01597}
+{"task": "walker2d", "seed": 0, "cells": 22, "normal": 5262.4, "frozen_z": 4940.2, "delta": -322.2, "cells_frozen_worse_by_>10%": 3, "between_condition_z_var": 0.02003}
+{"task": "halfcheetah", "seed": 0, "cells": 52, "normal": 9129.0, "frozen_z": 9120.5, "delta": -8.5, "cells_frozen_worse_by_>10%": 14, "between_condition_z_var": 0.02069}

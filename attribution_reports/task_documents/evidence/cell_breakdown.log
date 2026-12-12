@@ -1,0 +1,15 @@
+
+### hopper: cells=90 in-range cells=9  term-rate SR 0.63 vs RMA 0.84
+delta by mass multiplier bin: {Interval(0.0, 0.7, closed='right'): '+239 (n=9, RMA 1860)', Interval(0.7, 0.9, closed='right'): '+566 (n=27, RMA 1865)', Interval(0.9, 1.1, closed='right'): '+1295 (n=27, RMA 1293)', Interval(1.1, 1.4, closed='right'): '+1468 (n=27, RMA 863)'}
+delta by friction bin: {Interval(0.0, 0.7, closed='right'): '+1602 (n=20, RMA 853)', Interval(0.7, 0.9, closed='right'): '+1556 (n=20, RMA 1986)', Interval(0.9, 1.1, closed='right'): '+1059 (n=20, RMA 2375)', Interval(1.1, 1.5, closed='right'): '+256 (n=30, RMA 701)'}
+cells where SR < RMA: 13/90;  in-range delta +1472
+
+### halfcheetah: cells=154 in-range cells=2  term-rate SR 0.00 vs RMA 0.00
+delta by mass multiplier bin: {Interval(0.0, 0.7, closed='right'): '+2820 (n=33, RMA 7554)', Interval(0.7, 0.9, closed='right'): '+2977 (n=33, RMA 7483)', Interval(0.9, 1.1, closed='right'): '+2904 (n=22, RMA 7475)', Interval(1.1, 1.4, closed='right'): '+2130 (n=44, RMA 7368)', Interval(1.4, 3.0, closed='right'): '+1044 (n=22, RMA 6572)'}
+delta by friction bin: {Interval(0.0, 0.7, closed='right'): '+2393 (n=14, RMA 10964)', Interval(0.9, 1.1, closed='right'): '+2971 (n=14, RMA 10587)', Interval(1.1, 1.5, closed='right'): '+3545 (n=14, RMA 10101)', Interval(1.5, 4.0, closed='right'): '+2207 (n=112, RMA 6128)'}
+cells where SR < RMA: 24/154;  in-range delta +3423
+
+### walker2d: cells=64 in-range cells=1  term-rate SR 0.09 vs RMA 0.49
+delta by mass multiplier bin: {Interval(0.0, 0.7, closed='right'): '+1817 (n=16, RMA 3989)', Interval(0.7, 0.9, closed='right'): '+2157 (n=8, RMA 3931)', Interval(0.9, 1.1, closed='right'): '+2518 (n=8, RMA 3644)', Interval(1.1, 1.4, closed='right'): '+2820 (n=8, RMA 3289)', Interval(1.4, 3.0, closed='right'): '+3989 (n=24, RMA 2020)'}
+delta by friction bin: {Interval(0.0, 0.7, closed='right'): '+3039 (n=16, RMA 2472)', Interval(0.7, 0.9, closed='right'): '+2614 (n=8, RMA 3973)', Interval(0.9, 1.1, closed='right'): '+2757 (n=8, RMA 4002)', Interval(1.1, 1.5, closed='right'): '+2774 (n=16, RMA 3801)', Interval(1.5, 4.0, closed='right'): '+3049 (n=16, RMA 2191)'}
+cells where SR < RMA: 0/64;  in-range delta +2157

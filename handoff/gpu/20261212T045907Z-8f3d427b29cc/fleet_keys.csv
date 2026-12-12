@@ -1,0 +1,61 @@
+protocol,algo,task,train_seed,owner,node,state,checkpoint_step,evidence,note
+shared,mbpo,walker2d,0,cpu,any3,handed_off_20261119,5000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,mbpo,walker2d,1,cpu,any3,handed_off_20261119,5000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,mbpo,walker2d,2,cpu,any3,handed_off_20261119,5000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,mbpo,walker2d,3,cpu,any3,handed_off_20261119,5000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,halfcheetah,0,cpu,any3,handed_off_20261119,,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,halfcheetah,1,cpu,any3,handed_off_20261119,,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,halfcheetah,2,cpu,any3,handed_off_20261119,,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,halfcheetah,3,cpu,any3,handed_off_20261119,,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,halfcheetah,4,cpu,any3,handed_off_20261119,,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,hopper,0,cpu,any7,handed_off_20261119,614947,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,hopper,1,cpu,any7,handed_off_20261119,715798,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,hopper,2,cpu,any7,handed_off_20261119,659580,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,hopper,3,cpu,any8,handed_off_20261119,700077,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,hopper,4,cpu,any8,handed_off_20261119,742258,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,walker2d,0,cpu,any3,handed_off_20261119,6852,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,walker2d,1,cpu,any3,handed_off_20261119,7145,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,walker2d,2,cpu,any3,handed_off_20261119,6864,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,walker2d,3,cpu,any8,handed_off_20261119,6497,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,qarl,walker2d,4,cpu,any8,handed_off_20261119,6195,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,halfcheetah,0,cpu,any7,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,halfcheetah,1,cpu,any7,handed_off_20261119,1000000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,halfcheetah,2,cpu,any7,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,halfcheetah,3,cpu,any7,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,halfcheetah,4,cpu,any7,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,hopper,0,cpu,any7,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,hopper,1,cpu,any7,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,hopper,2,cpu,any7,handed_off_20261119,1000000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,hopper,3,cpu,any7,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,hopper,4,cpu,any7,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,walker2d,0,cpu,any7,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,walker2d,1,cpu,any7,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,walker2d,2,cpu,any8,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,walker2d,3,cpu,any8,handed_off_20261119,1000000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rma,walker2d,4,cpu,any8,handed_off_20261119,800000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rmbpo,halfcheetah,0,cpu,any3,handed_off_20261119,5000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rmbpo,halfcheetah,1,cpu,any3,handed_off_20261119,5000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rmbpo,hopper,1,cpu,any3,handed_off_20261119,5000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,rmbpo,hopper,2,cpu,any3,handed_off_20261119,5000,archived_seed,snapshot handed off on 2026-11-19; later state is the CPU side's
+shared,mbpo,hopper,0,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,mbpo,hopper,1,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,mbpo,hopper,2,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,mbpo,hopper,3,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,mbpo,hopper,4,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,mbpo,halfcheetah,0,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,mbpo,halfcheetah,1,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,mbpo,halfcheetah,2,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,mbpo,halfcheetah,3,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,mbpo,halfcheetah,4,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,mbpo,walker2d,4,cpu,any3,rerun_elsewhere,,archived_seed,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository; rerun by any3 according to the handover"
+shared,rmbpo,hopper,0,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,rmbpo,hopper,3,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,rmbpo,hopper,4,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,rmbpo,halfcheetah,2,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,rmbpo,halfcheetah,3,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,rmbpo,halfcheetah,4,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,rmbpo,walker2d,0,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,rmbpo,walker2d,1,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,rmbpo,walker2d,2,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,rmbpo,walker2d,3,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
+shared,rmbpo,walker2d,4,gpu,gpu,not_recovered,,missing,"kept on the first H20 when the fleet was handed off; lost with that container. Checked 2026-12-12 12:59 +0800: no copy on the persistent share, none among the release assets of handoff-20261119-01, no result row in the repository"
