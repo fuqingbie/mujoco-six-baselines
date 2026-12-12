@@ -1006,7 +1006,7 @@ def build(args):
     ready = dict(
         producer="gpu", node=ctx["node"], cohort=COHORT,
         code=dict(report=args.report_head, training=args.frozen_head, tool=git("rev-parse", "HEAD", cwd=ROOT),
-                  tool_dirty=bool(git("status", "--porcelain", cwd=ROOT)),
+                  tool_dirty=bool(git("status", "--porcelain", "--", "tools", "mujoco_baselines", cwd=ROOT)),
                   environment=environment(args.python)),
         counts=dict(
             jobs=len(jobs), jobs_of_this_round=len(live),
